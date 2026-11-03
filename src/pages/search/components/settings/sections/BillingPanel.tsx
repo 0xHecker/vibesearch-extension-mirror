@@ -164,7 +164,7 @@ export function BillingPanel() {
             {number(credits.total)} AI credits
           </span>
         }
-        description={`${creditParts.length ? `${creditParts.join(" · ")}. ` : ""}A post costs 1 credit, each extra image 1, a short reel 2 more, and longer video or audio 2 a minute. A tailored Ask costs 1. Saving and keyword search never use credits.`}
+        description={`${creditParts.length ? `${creditParts.join(" · ")}. ` : ""}A post costs 1 credit, each extra image 1, a short reel 2 more, and longer video or audio 2 a minute. A tailored Ask costs 1, and filling a tag, a smart collection or an interest costs 1 per 100 saves read. Saving and keyword search never use credits.`}
       >
         <Button type="button" variant="outline" size="sm" onClick={() => void openCheckout("credits")} disabled={busy !== null}>
           {busy === "checkout:credits" && <Loader2 className="size-4 animate-spin" />}
