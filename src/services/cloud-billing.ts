@@ -29,7 +29,15 @@ export const billingSummarySchema = z.object({
   limits: z.object({ cloudItems: z.number(), itemMediaBytes: z.number().nullable() }),
   usage: z.object({ cloudItems: z.number() }),
   credits: creditsSchema,
-  ai: z.object({ autoProcess: z.boolean(), skippedItems: z.number(), skippedCredits: z.number() }),
+  ai: z.object({
+    autoProcess: z.boolean(),
+    skippedItems: z.number(),
+    skippedCredits: z.number(),
+    // Optional so an older server still parses.
+    overnight: z.boolean().optional(),
+    overnightQueued: z.number().optional(),
+    overnightCredits: z.number().optional(),
+  }).passthrough(),
   creditsPerPack: z.number(),
 }).passthrough();
 export type BillingSummary = z.infer<typeof billingSummarySchema>;
@@ -64,6 +72,13 @@ export const cloudBillingService = {
   },
   async setAiAuto(payload: { enabled: boolean }): Promise<BillingSummary> {
     return billingSummarySchema.parse(await billingRequest("/v1/billing/ai-auto", {
+      method: "PUT",
+      body: { enabled: payload.enabled === true },
+    }));
+  },
+  /** Imports wait for the account's night and cost half the credits. */
+  async setOvernight(payload: { enabled: boolean }): Promise<BillingSummary> {
+    return billingSummarySchema.parse(await billingRequest("/v1/billing/overnight", {
       method: "PUT",
       body: { enabled: payload.enabled === true },
     }));

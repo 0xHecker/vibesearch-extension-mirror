@@ -8,7 +8,7 @@ import { SettingGroup, SettingRow, SettingSwitch } from "../SettingsPrimitives";
 type RuntimeResponse<T> = { success?: boolean; payload?: T; error?: string };
 
 const callBilling = async <T,>(
-  type: "summary" | "setAiAuto" | "processSkipped" | "checkout" | "portal",
+  type: "summary" | "setAiAuto" | "setOvernight" | "processSkipped" | "checkout" | "portal",
   payload?: unknown,
 ): Promise<T> => {
   const response = await chrome.runtime.sendMessage({
@@ -86,6 +86,10 @@ export function BillingPanel() {
     setSummary(await callBilling<BillingSummary>("setAiAuto", { enabled }));
   });
 
+  const toggleOvernight = (enabled: boolean) => run("overnight", async () => {
+    setSummary(await callBilling<BillingSummary>("setOvernight", { enabled }));
+  });
+
   const processSkipped = () => run("process", async () => {
     const result = await callBilling<{ queued: number; insufficient: number; billing: BillingSummary }>("processSkipped");
     setSummary(result.billing);
@@ -160,7 +164,7 @@ export function BillingPanel() {
             {number(credits.total)} AI credits
           </span>
         }
-        description={`${creditParts.length ? `${creditParts.join(" · ")}. ` : ""}A post costs 1 credit, each extra image 1, a short reel 2 more, and longer video or audio 2 a minute. Saving and keyword search never use credits.`}
+        description={`${creditParts.length ? `${creditParts.join(" · ")}. ` : ""}A post costs 1 credit, each extra image 1, a short reel 2 more, and longer video or audio 2 a minute. A tailored Ask costs 1. Saving and keyword search never use credits.`}
       >
         <Button type="button" variant="outline" size="sm" onClick={() => void openCheckout("credits")} disabled={busy !== null}>
           {busy === "checkout:credits" && <Loader2 className="size-4 animate-spin" />}
@@ -177,6 +181,21 @@ export function BillingPanel() {
           onCheckedChange={(next) => void toggleAuto(next)}
           disabled={busy !== null}
           label="Process new saves with AI"
+        />
+      </SettingRow>
+
+      <SettingRow
+        title="Imports overnight, at half price"
+        description={`Imported saves wait for midnight to 6 am in your time zone and cost half the credits. Saves you make one at a time are never delayed.${
+          summary.ai.overnightQueued
+            ? ` ${number(summary.ai.overnightQueued)} waiting, about ${number(summary.ai.overnightCredits ?? 0)} credits.`
+            : ""}`}
+      >
+        <SettingSwitch
+          checked={summary.ai.overnight === true}
+          onCheckedChange={(next) => void toggleOvernight(next)}
+          disabled={busy !== null || !summary.ai.autoProcess}
+          label="Process imports overnight at half price"
         />
       </SettingRow>
 
