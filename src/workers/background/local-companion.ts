@@ -112,24 +112,47 @@ async function saveLocalCapture(capture: LocalCapture, files: LocalOutboxFile[] 
   return { state: "pending", captureId: capture.id, gaps: capture.gaps };
 }
 
+export interface LocalConnectorEntry {
+  id: string;
+  /** Builds the capture and downloads its media; runs only for posts not already queued. */
+  prepare: () => Promise<{ capture: LocalCapture; files: LocalOutboxFile[] }>;
+}
+
 /**
- * Social connector saves in local-only mode. Queues as many captures as the
- * outbox holds and stops at the first that does not fit; stable capture ids
- * make a later resend of the same post harmless.
+ * Social connector saves in local-only mode. Fills the outbox, and when it is
+ * full hands it to the companion and keeps going, so a run is not capped by
+ * the outbox's size while the desktop app is reachable. Stops when the
+ * companion stops taking saves; stable capture ids make a later resend of the
+ * same post harmless.
  */
-export async function saveLocalConnectorCaptures(captures: LocalCapture[]): Promise<{ queued: string[]; full: boolean }> {
+export async function saveLocalConnectorCaptures(
+  entries: LocalConnectorEntry[],
+  shouldCancel?: () => boolean,
+): Promise<{ queued: string[]; full: boolean }> {
   if (!(await hasPermission())) throw new LocalCompanionError("LOCAL_PERMISSION_REQUIRED");
   const pending = new Set((await outbox.summary()).map((job) => job.id));
   const queued: string[] = [];
   let full = false;
-  for (const capture of captures) {
-    if (pending.has(capture.id)) { queued.push(capture.id); continue; }
+  const isFull = (error: unknown) => error instanceof LocalCompanionError && error.code === "LOCAL_OUTBOX_FULL";
+  await scheduleRetry();
+  for (const entry of entries) {
+    if (shouldCancel?.()) break;
+    if (pending.has(entry.id)) { queued.push(entry.id); continue; }
+    let prepared: Awaited<ReturnType<LocalConnectorEntry["prepare"]>>;
+    try { prepared = await entry.prepare(); } catch { continue; }
+    const { capture, files } = prepared;
     try {
-      await outbox.enqueue(capture, []);
+      await outbox.enqueue(capture, files).catch(async (error: unknown) => {
+        if (!isFull(error)) throw error;
+        const sent = await outbox.flush({ force: true, limit: LOCAL_OUTBOX_MAX_JOBS }).catch(() => []);
+        if (!sent.length) throw error;
+        await outbox.enqueue(capture, files);
+      });
       queued.push(capture.id);
     } catch (error) {
-      if (error instanceof LocalCompanionError && error.code === "LOCAL_OUTBOX_FULL") { full = true; break; }
-      throw error;
+      await removeLocalSnapshots(files).catch(() => {});
+      if (isFull(error)) { full = true; break; }
+      // One post the outbox refuses is retried on the next run; the rest still go.
     }
   }
   await scheduleRetry();

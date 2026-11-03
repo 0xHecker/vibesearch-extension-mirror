@@ -46,6 +46,24 @@ export async function preserveLocalSnapshot(captureId: string, blob: Blob): Prom
   try { await writer.write(blob); await writer.close(); } catch (error) { await writer.abort().catch(() => {}); throw error; }
   return result;
 }
+const ORIGINAL_EXTENSIONS: Record<string, string> = {
+  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "video/mp4": "mp4", "video/webm": "webm",
+};
+export const localOriginalMimeType = (contentType: string): string => contentType.split(";")[0]!.trim().toLowerCase();
+export const localOriginalExtension = (mimeType: string): string | null => ORIGINAL_EXTENSIONS[localOriginalMimeType(mimeType)] ?? null;
+/** Keep a downloaded post image or video until the companion acknowledges its capture. */
+export async function preserveLocalOriginal(captureId: string, index: number, blob: Blob, details: Pick<Original, "type" | "mimeType">): Promise<LocalOutboxFile> {
+  if (blob.size > LOCAL_SNAPSHOT_MAX_BYTES) throw new Error("LOCAL_SNAPSHOT_TOO_LARGE");
+  const extension = localOriginalExtension(details.mimeType);
+  if (!extension) throw new Error("LOCAL_ORIGINAL_TYPE_UNSUPPORTED");
+  const id = `media-${index + 1}`;
+  const original = localOriginalSchema.parse({ id, type: details.type, mimeType: localOriginalMimeType(details.mimeType), fileName: `${id}.${extension}`, byteSize: blob.size, contentHash: await localBlobHash(blob) });
+  const result = localOutboxFileSchema.parse({ original, opfsPath: `${LOCAL_SNAPSHOT_DIRECTORY}/${captureId}-${index + 1}.${extension}` });
+  const handle = await (await snapshotDirectory()).getFileHandle(snapshotFileName(result), { create: true });
+  const writer = await handle.createWritable();
+  try { await writer.write(blob); await writer.close(); } catch (error) { await writer.abort().catch(() => {}); throw error; }
+  return result;
+}
 export async function readLocalSnapshot(file: LocalOutboxFile): Promise<File> {
   let blob: File;
   try { blob = await (await (await snapshotDirectory()).getFileHandle(snapshotFileName(file))).getFile(); }

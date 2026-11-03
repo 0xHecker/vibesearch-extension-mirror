@@ -6,11 +6,13 @@ export const LOCAL_COMPANION_RETRY_ALARM = "vibesearch.local-companion.retry.v1"
 export const LOCAL_OUTBOX_MAX_JOBS = 20;
 export const LOCAL_OUTBOX_MAX_BYTES = 4 * 1024 * 1024;
 export const LOCAL_OUTBOX_MAX_ORIGINAL_BYTES = 64 * 1024 * 1024;
-export const localOutboxFileSchema = z.object({ original: localOriginalSchema, opfsPath: z.string().regex(/^vibesearch-native-snapshots\/[a-f0-9-]{36}\.png$/u) }).strict();
+/** A screenshot has one file; a social post sends its images and short videos. */
+export const LOCAL_OUTBOX_MAX_FILES_PER_JOB = 8;
+export const localOutboxFileSchema = z.object({ original: localOriginalSchema, opfsPath: z.string().regex(/^vibesearch-native-snapshots\/[a-f0-9-]{36}(?:-[0-9]{1,2})?\.(?:png|jpg|webp|gif|mp4|webm)$/u) }).strict();
 export type LocalOutboxFile = z.infer<typeof localOutboxFileSchema>;
 const jobSchema = z.object({
   capture: localCaptureSchema,
-  files: z.array(localOutboxFileSchema).max(1).default([]),
+  files: z.array(localOutboxFileSchema).max(LOCAL_OUTBOX_MAX_FILES_PER_JOB).default([]),
   attempts: z.number().int().nonnegative(),
   nextAttemptAt: z.number().int().nonnegative(),
   lastError: z.string().max(512),
@@ -55,7 +57,7 @@ export class LocalCompanionOutbox {
   enqueue(capture: LocalCapture, files: LocalOutboxFile[] = []): Promise<void> {
     return this.run(async () => {
       localCaptureSchema.parse(capture);
-      z.array(localOutboxFileSchema).max(1).parse(files);
+      z.array(localOutboxFileSchema).max(LOCAL_OUTBOX_MAX_FILES_PER_JOB).parse(files);
       if (JSON.stringify(capture.originals ?? []) !== JSON.stringify(files.map(file => file.original))) throw new LocalCompanionError("LOCAL_ORIGINAL_MANIFEST_MISMATCH");
       const request = { version: 1, id: capture.id, action: "save", capture } satisfies LocalRequest;
       if (localRequestBytes(request) > LOCAL_MESSAGE_MAX_BYTES) throw new LocalCompanionError("REQUEST_TOO_LARGE");
