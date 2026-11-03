@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { JsonValue } from "@src/common/json-value";
 import { CLOUD_SYNC_API_BASE_KEY } from "./cloud-config";
 import {
+  CLOUD_LIMITED_ITEMS_KEY,
   CLOUD_PULL_ENABLED_KEY,
   CLOUD_SYNC_CLIENT_ID_KEY,
   CLOUD_SYNC_PULL_STATE_KEY,
@@ -15,7 +16,7 @@ export const EMBEDDING_STATE_REPAIR_KEY = "vibe.search.embeddingStateRepairVersi
 
 const storageKeySchema = z.enum([
   CLOUD_SYNC_QUEUE_KEY, CLOUD_SYNC_CLIENT_ID_KEY, CLOUD_SYNC_PULL_STATE_KEY,
-  CLOUD_PULL_ENABLED_KEY, CLOUD_SYNC_API_BASE_KEY,
+  CLOUD_PULL_ENABLED_KEY, CLOUD_SYNC_API_BASE_KEY, CLOUD_LIMITED_ITEMS_KEY,
   COMPANION_IMPORT_KEY, EMBEDDING_TEXT_VERSION_KEY, EMBEDDING_STATE_REPAIR_KEY,
 ]);
 const requestSchema = z.discriminatedUnion("operation", [

@@ -45,7 +45,7 @@ function Switch({ on, busy, disabled, onToggle, label }: { on: boolean; busy?: b
       role="switch"
       aria-checked={on}
       aria-label={label}
-      title={disabled ? "Sign in to Vibesearch first" : label}
+      title={label}
       disabled={busy || disabled}
       onClick={onToggle}
       className={[
@@ -143,15 +143,15 @@ export function SocialConnectors({ cloudConnected }: { cloudConnected: boolean }
 
   const statusLine = (c: ConnectorStateView): string => {
     if (!c.connected) return c.lastError || "Paused — turn on to reconnect.";
-    return `${c.itemCount} synced · updated ${relativeTime(c.lastSyncAt)}`;
+    return `${c.itemCount} saved · updated ${relativeTime(c.lastSyncAt)}`;
   };
 
   return (
     <SettingGroup label="Saved from social">
       <p className="-mt-1 mb-3 px-1 text-xs leading-relaxed text-foreground-tertiary">
         {cloudConnected
-          ? "Connect an account and Vibesearch pulls in bookmarks and saved posts, then keeps them synced in the background."
-          : "Connect Cloud library above first, then add the social accounts you want to sync."}
+          ? "Connect an account and Vibesearch saves your bookmarks and saved posts to this library, then backs them up to your cloud."
+          : "Connect an account and Vibesearch saves your bookmarks and saved posts to this browser. No account needed; sign in later to back them up."}
       </p>
 
       {/* One block per platform: connected accounts (multi) + a connect affordance. */}
@@ -169,9 +169,9 @@ export function SocialConnectors({ cloudConnected }: { cloudConnected: boolean }
                     {label}
                   </span>
                 }
-                description={cloudConnected ? hint : "Connect Cloud library above first."}
+                description={hint}
               >
-                <Switch on={false} busy={connecting} disabled={!cloudConnected} onToggle={() => void connect(platform)} label={`Connect ${label}`} />
+                <Switch on={false} busy={connecting} onToggle={() => void connect(platform)} label={`Connect ${label}`} />
               </SettingRow>
             ) : (
               accounts.map((c, i) => {
@@ -205,12 +205,12 @@ export function SocialConnectors({ cloudConnected }: { cloudConnected: boolean }
                         <RefreshCw className="size-4" /> Sync now
                       </Button>
                     ) : null}
-                    <Switch on={c.connected} busy={toggling} disabled={!cloudConnected || isSyncing} onToggle={() => void toggleAccount(c)} label={`${c.connected ? "Disconnect" : "Reconnect"} ${label}`} />
+                    <Switch on={c.connected} busy={toggling} disabled={isSyncing} onToggle={() => void toggleAccount(c)} label={`${c.connected ? "Disconnect" : "Reconnect"} ${label}`} />
                   </SettingRow>
                 );
               })
             )}
-            {accounts.length > 0 && cloudConnected && (
+            {accounts.length > 0 && (
               <button
                 type="button"
                 onClick={() => void connect(platform)}

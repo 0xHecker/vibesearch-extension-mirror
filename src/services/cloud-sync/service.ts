@@ -63,6 +63,7 @@ import {
 } from "@src/services/cloud-sync/runtime";
 import { z } from "zod";
 import { requireLegacyCloud } from "@src/services/extension-policy";
+import { readCloudLimitedItems, updateCloudLimitedItems } from "./cloud-limit";
 
 export type CloudSyncServiceOptions = {
   fetcher?: typeof fetch;
@@ -511,7 +512,10 @@ export class CloudSyncService {
         .filter((ref) => ref.collection === "items")
         .map((ref) => ref.id),
     );
-    for (const id of ids) state[id] = queued.has(id) ? "pending" : "synced";
+    const limited = await readCloudLimitedItems(credentials.userId);
+    for (const id of ids) {
+      state[id] = queued.has(id) ? "pending" : limited.has(id) ? "cloud-limit" : "synced";
+    }
     return state;
   }
 
@@ -820,6 +824,10 @@ export class CloudSyncService {
 
       pushed += result.applied;
       conflicts += result.conflicts;
+      await updateCloudLimitedItems(credentials.userId, {
+        limited: result.cloudLimitedRefs,
+        accepted: result.acceptedRefs,
+      });
       queue = await removeQueueRefs(acknowledgedRefs, isCurrent);
       if (!isCurrent()) return cancelled();
     }

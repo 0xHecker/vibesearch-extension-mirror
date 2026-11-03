@@ -593,6 +593,7 @@ export const GridItem = memo(({
                       cloudSyncState === "synced" && "text-foreground-positive",
                       cloudSyncState === "pending" && "text-foreground-warning",
                       cloudSyncState === "not-connected" && "text-foreground-tertiary",
+                      cloudSyncState === "cloud-limit" && "text-foreground-warning",
                     )}
                   >
                     {cloudSyncState === "synced" ? (

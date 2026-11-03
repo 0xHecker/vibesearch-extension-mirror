@@ -15,6 +15,8 @@ import type { TagDocType } from "@src/schemas/tag_schema";
 import { z } from "zod";
 
 export const CLOUD_SYNC_QUEUE_KEY = "vibesearch:cloudSyncQueue:v1";
+/** Items the cloud refused for the plan's item limit, for the account they belong to. */
+export const CLOUD_LIMITED_ITEMS_KEY = "vibesearch:cloudLimitedItems:v1";
 export const CLOUD_SYNC_CLIENT_ID_KEY = "vibesearch:cloudSyncClientId";
 
 export const CLOUD_SYNC_PUSH_BATCH_SIZE = 10;
@@ -122,7 +124,8 @@ export type CloudSyncPushItemResult = {
 };
 
 /** What this device knows about one item's backup state. */
-export type CloudSyncItemState = "synced" | "pending" | "not-connected";
+/** `cloud-limit`: kept on this device because the plan's cloud is full. */
+export type CloudSyncItemState = "synced" | "pending" | "not-connected" | "cloud-limit";
 
 
 /** Where this device stopped reading the server log, and any bootstrap replay. */
@@ -189,6 +192,10 @@ type ParsedCloudSyncPushResult = {
   applied: number;
   conflicts: number;
   acknowledgements: Array<string | CloudSyncEntityRef>;
+  /** Accepted changes, so a once-refused item can be marked backed up again. */
+  acceptedRefs: CloudSyncEntityRef[];
+  /** Changes the server refused because the plan's cloud is full; they stay local. */
+  cloudLimitedRefs: CloudSyncEntityRef[];
 };
 
 const cloudSyncEntityRefSchema = z.object({
@@ -204,6 +211,10 @@ const cloudSyncPushResultSchema = z.object({
   conflictRefs: z.array(cloudSyncEntityRefSchema).optional(),
   acceptedIds: z.array(z.string().min(1)).optional(),
   conflictIds: z.array(z.string().min(1)).optional(),
+  conflictDetails: z.array(z.object({
+    ref: cloudSyncEntityRefSchema,
+    reason: z.string(),
+  }).passthrough()).optional(),
 });
 
 function keysForEntityRefs(
@@ -287,10 +298,22 @@ export const parseCloudSyncPushResult = (
   }
   if (acceptedKeys.size + conflictKeys.size !== changes.length) return null;
 
+  const cloudLimitedKeys = new Set(
+    (response.conflictDetails ?? [])
+      .filter((detail) => detail.reason === "cloud-item-limit")
+      .map((detail) => queueKey(detail.ref))
+      .filter((key) => conflictKeys?.has(key)),
+  );
   return {
     applied,
     conflicts,
     acknowledgements: changes.map(({ collection, id }) => ({ collection, id })),
+    acceptedRefs: changes
+      .filter((change) => acceptedKeys?.has(queueKey(change)))
+      .map(({ collection, id }) => ({ collection, id })),
+    cloudLimitedRefs: changes
+      .filter((change) => cloudLimitedKeys.has(queueKey(change)))
+      .map(({ collection, id }) => ({ collection, id })),
   };
 };
 

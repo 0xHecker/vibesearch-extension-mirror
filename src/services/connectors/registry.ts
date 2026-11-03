@@ -1,4 +1,3 @@
-import { requireLegacyCloud, legacyBrowserEnabled } from "@src/services/extension-policy";
 /**
  * connectors/registry.ts — drives all social connectors uniformly.
  *
@@ -7,12 +6,11 @@ import { requireLegacyCloud, legacyBrowserEnabled } from "@src/services/extensio
  *    **multiple accounts** per platform, each with its own switch + cursor.
  *  • connect / disconnect = the **switch**; `autoSync` gates periodic syncing.
  *  • **heartbeat**: pings each connected account; on failure flips the switch off.
- *  • per-account **incremental** sync → pushes to the cloud (unidirectional).
+ *  • per-account **incremental** sync → saves to the local library (no account
+ *    needed); the library's one-way sync uploads them when signed in.
  *  • **scheduler** via chrome.alarms.
  */
-import { pushCapturedItems } from "./cloud-push";
-import { getCloudAuthConnection, type CloudConnectionLifetime } from "../cloud-auth";
-import { assertCloudConnectionCurrent } from "../cloud-connection";
+import { saveConnectorItemsLocally } from "./local-save";
 import { xConnector } from "./x-bookmarks";
 import { redditConnector } from "./reddit-saved";
 import { instagramConnector } from "./instagram-saved";
@@ -48,8 +46,7 @@ async function loadStates(): Promise<StateMap> {
   }
 }
 
-async function saveStates(map: StateMap, connection?: CloudConnectionLifetime): Promise<void> {
-  if (connection) await assertCloudConnectionCurrent(connection);
+async function saveStates(map: StateMap): Promise<void> {
   try {
     await chrome.storage.local.set({ [STORE_KEY]: map });
   } catch {
@@ -184,13 +181,12 @@ const scheduleConnectorContinuation = async (): Promise<void> => {
 
 const syncInFlight = new Map<string, Promise<ConnectorSyncOutcome>>();
 
-/** Incrementally sync one account's saved items → cloud, reporting live progress. */
+/** Incrementally save one account's saved items to the local library, reporting live progress. */
 async function runConnectorSync(
   platform: ConnectorPlatform,
   accountId: string,
   onProgress?: (detail: string) => void,
 ): Promise<ConnectorSyncOutcome> {
-  await requireLegacyCloud();
   const map = await loadStates();
   const key = connectorKey(platform, accountId);
   const state = map[key];
@@ -198,41 +194,10 @@ async function runConnectorSync(
   const label = CONNECTOR_MODULES[platform].label;
   const base: ConnectorSyncOutcome = { platform, accountId, handle: state.handle, fetched: 0, pushed: 0, skipped: 0, failed: 0 };
 
-  onProgress?.("Checking your Vibesearch sign-in…");
-  const connection = await getCloudAuthConnection();
-  const token = connection.token;
-  if (!token || !connection.userId) {
-    state.lastError = "Sign in to Vibesearch to sync to the cloud.";
-    await saveStates(map);
-    return { ...base, error: state.lastError };
-  }
-
   cancelRequested.delete(platform); // fresh run
   const shouldCancel = () => cancelRequested.has(platform);
 
   try {
-    await assertCloudConnectionCurrent(connection);
-    if (state.cloudUserId !== connection.userId) {
-      if (state.cloudUserId) {
-        state.cloudCheckpoints = {
-          ...state.cloudCheckpoints,
-          [state.cloudUserId]: {
-            sinceId: state.sinceId,
-            continuationCursor: state.continuationCursor,
-            pendingNewestId: state.pendingNewestId,
-            lastSyncAt: state.lastSyncAt,
-            itemCount: state.itemCount,
-          },
-        };
-      }
-      const checkpoint = state.cloudCheckpoints?.[connection.userId];
-      state.cloudUserId = connection.userId;
-      state.sinceId = checkpoint?.sinceId;
-      state.continuationCursor = checkpoint?.continuationCursor;
-      state.pendingNewestId = checkpoint?.pendingNewestId;
-      state.lastSyncAt = checkpoint?.lastSyncAt;
-      state.itemCount = checkpoint?.itemCount ?? 0;
-    }
     onProgress?.(`Reading your ${label} saved items…`);
     const { items, newestId, nextCursor, complete } = await CONNECTOR_MODULES[platform].fetchSaved({
       sinceId: state.sinceId,
@@ -240,7 +205,6 @@ async function runConnectorSync(
       onProgress,
       shouldCancel,
     });
-    await assertCloudConnectionCurrent(connection);
     if (items.length === 0) {
       const cancelled = shouldCancel();
       cancelRequested.delete(platform);
@@ -260,25 +224,20 @@ async function runConnectorSync(
       } else {
         state.lastError = "Sync paused before the remote backlog was complete; it will retry.";
       }
-      await saveStates(map, connection);
+      await saveStates(map);
       let progressDetail = "More saved items remain; continuing shortly.";
       if (cancelled) progressDetail = "Sync cancelled.";
       else if (complete) progressDetail = "You're all caught up — no new saved items.";
       onProgress?.(progressDetail);
       return { ...base, fetched: 0, cancelled, hasMore: !complete };
     }
-    onProgress?.(`Found ${items.length} new item${items.length === 1 ? "" : "s"} — sending to Vibesearch…`);
-    const push = await pushCapturedItems(items, {
-      connection,
-      onProgress: (done, total) => onProgress?.(`Sending to Vibesearch… ${done}/${total}`),
-      shouldCancel,
-    });
-    await assertCloudConnectionCurrent(connection);
+    onProgress?.(`Found ${items.length} new item${items.length === 1 ? "" : "s"} — saving to your library…`);
+    const saved = await saveConnectorItemsLocally(platform, items, { shouldCancel });
     const cancelled = shouldCancel();
     cancelRequested.delete(platform);
     const batchCommitted = shouldAdvanceConnectorCursor({
       fetched: items.length,
-      ...push,
+      ...saved,
       cancelled,
     });
     const resumable = complete || Boolean(nextCursor);
@@ -291,13 +250,16 @@ async function runConnectorSync(
       state.continuationCursor = nextCursor;
       state.pendingNewestId = state.pendingNewestId ?? newestId;
       void scheduleConnectorContinuation();
+    } else if (!cancelled && saved.failed && saved.pushed) {
+      // The local queue filled up; what fit is saved, the rest goes next run.
+      void scheduleConnectorContinuation();
     }
     state.lastSyncAt = Date.now();
-    state.itemCount += push.pushed;
+    state.itemCount += saved.pushed;
     if (cancelled) {
       state.lastError = "Sync cancelled — will resume later.";
-    } else if (push.failed) {
-      state.lastError = `${push.failed} item(s) failed to sync; they will be retried.`;
+    } else if (saved.failed) {
+      state.lastError = `${saved.failed} item(s) are not saved yet; they will be retried.`;
     } else if (!progressCommitted) {
       state.lastError = "Sync incomplete; remaining items will be retried.";
     } else if (complete) {
@@ -305,14 +267,12 @@ async function runConnectorSync(
     } else {
       state.lastError = "More saved items remain; sync will resume shortly.";
     }
-    await saveStates(map, connection);
-    return { ...base, fetched: items.length, ...push, cancelled, hasMore: !complete };
+    await saveStates(map);
+    return { ...base, fetched: items.length, ...saved, cancelled, hasMore: !complete };
   } catch (err) {
     cancelRequested.delete(platform);
-    try { await assertCloudConnectionCurrent(connection); }
-    catch { return { ...base, cancelled: true, error: "Cloud account changed or sync was disabled. Saved items will be retried." }; }
     state.lastError = err instanceof Error ? err.message : String(err);
-    await saveStates(map, connection);
+    await saveStates(map);
     return { ...base, error: state.lastError };
   }
 }
@@ -343,7 +303,6 @@ export async function syncAllConnected(onProgress?: (detail: string) => void): P
 
 /** Register the periodic sync alarm (also runs a heartbeat each tick). */
 export async function setupConnectorScheduler(intervalMinutes = 240): Promise<void> {
-  if (!await legacyBrowserEnabled()) return;
   try {
     await chrome.alarms.create(CONNECTOR_SYNC_ALARM, {
       periodInMinutes: Math.max(30, intervalMinutes),
@@ -356,7 +315,6 @@ export async function setupConnectorScheduler(intervalMinutes = 240): Promise<vo
 
 /** Called from the alarm handler: heartbeat, then sync the still-connected ones. */
 export async function onConnectorAlarm(): Promise<void> {
-  if (!await legacyBrowserEnabled()) return;
   await runHeartbeats();
   await syncAllConnected();
 }

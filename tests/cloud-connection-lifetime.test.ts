@@ -8,7 +8,6 @@ import { pushCapturedItems, type CapturedItem } from "@src/services/connectors/c
 import { claimAnonymousArchives } from "@src/services/archive-cloud-claim";
 import { ArchiveOutbox, createChromeArchiveOutboxStorage } from "@src/services/archive-outbox";
 import { ArchivePreviewSession } from "@src/services/archive-preview";
-import { CONNECTOR_MODULES, syncConnector } from "@src/services/connectors/registry";
 
 let previousChrome: PropertyDescriptor | undefined;
 let previousFetch: typeof fetch;
@@ -261,53 +260,4 @@ test("the production preview connection rejects a response from a replaced RPC a
   expect(writes).toBe(0);
   expect(documents).toBe(0);
   session.dispose();
-});
-
-test("connector harvest checkpoints restart for a different destination account", async () => {
-  const f = fixture();
-  f.values.set("vibesearch:connectors", { "x:social-account": {
-    platform: "x", accountId: "social-account", handle: "synthetic", connected: true, autoSync: true, itemCount: 0,
-  } });
-  const fetchSaved = CONNECTOR_MODULES.x.fetchSaved;
-  const since: Array<string | undefined> = [];
-  CONNECTOR_MODULES.x.fetchSaved = async (options) => {
-    since.push(options.sinceId);
-    return { items: options.sinceId ? [] : [item], newestId: "1", complete: true };
-  };
-  let requests = 0;
-  globalThis.fetch = async () => { requests += 1; return Response.json({ id: "cloud-one" }); };
-  try {
-    expect(await syncConnector("x", "social-account")).toMatchObject({ pushed: 1 });
-    expect(await syncConnector("x", "social-account")).toMatchObject({ fetched: 0 });
-    f.changeOwner("account-two");
-    await f.auth.connect();
-    expect(await syncConnector("x", "social-account")).toMatchObject({ pushed: 1 });
-    f.changeOwner("account-one");
-    await f.auth.connect();
-    expect(await syncConnector("x", "social-account")).toMatchObject({ fetched: 0 });
-    expect(since).toEqual([undefined, "1", undefined, "1"]);
-    expect(requests).toBe(2);
-  } finally { CONNECTOR_MODULES.x.fetchSaved = fetchSaved; }
-});
-
-test("an account switch during connector harvesting retains the prior checkpoint", async () => {
-  const f = fixture();
-  const saved = { "x:social-account": {
-    platform: "x", accountId: "social-account", handle: "synthetic", connected: true, autoSync: true,
-    itemCount: 1, cloudUserId: "account-one", sinceId: "prior-checkpoint",
-  } };
-  f.values.set("vibesearch:connectors", structuredClone(saved));
-  const fetchSaved = CONNECTOR_MODULES.x.fetchSaved;
-  CONNECTOR_MODULES.x.fetchSaved = async () => {
-    f.changeOwner("account-two");
-    await f.auth.connect();
-    return { items: [item], newestId: "new-checkpoint", complete: true };
-  };
-  let requests = 0;
-  globalThis.fetch = async () => { requests += 1; return Response.json({ id: "unexpected" }); };
-  try {
-    expect(await syncConnector("x", "social-account")).toMatchObject({ cancelled: true });
-    expect(requests).toBe(0);
-    expect(f.values.get("vibesearch:connectors")).toEqual(saved);
-  } finally { CONNECTOR_MODULES.x.fetchSaved = fetchSaved; }
 });

@@ -7,7 +7,7 @@ import { sendForwardedToOffscreen } from "./runtime";
 import { captureLocalVisibleText } from "@src/content/local-visible-text";
 import { localViewStatusSchema, type LocalCommandResult, type LocalSaveOutcome, type LocalViewStatus } from "@src/services/local-companion-client";
 import { requestLocalNative } from "@src/services/local-companion-native";
-import { LOCAL_COMPANION_RETRY_ALARM as RETRY_ALARM, LOCAL_OUTBOX_STORAGE_KEY, LocalCompanionOutbox, localOutboxJobsSchema } from "@src/services/local-companion-outbox";
+import { LOCAL_COMPANION_RETRY_ALARM as RETRY_ALARM, LOCAL_OUTBOX_MAX_JOBS, LOCAL_OUTBOX_STORAGE_KEY, LocalCompanionOutbox, localOutboxJobsSchema } from "@src/services/local-companion-outbox";
 import { z } from "zod";
 import type { ImportClickContext } from "./import-types";
 import type { LocalCapture } from "@src/services/local-companion-protocol";
@@ -110,6 +110,32 @@ async function saveLocalCapture(capture: LocalCapture, files: LocalOutboxFile[] 
   const job = (await outbox.summary()).find((entry) => entry.id === capture.id);
   if (job?.state === "blocked") return { state: "blocked", captureId: capture.id, gaps: capture.gaps, error: job.lastError };
   return { state: "pending", captureId: capture.id, gaps: capture.gaps };
+}
+
+/**
+ * Social connector saves in local-only mode. Queues as many captures as the
+ * outbox holds and stops at the first that does not fit; stable capture ids
+ * make a later resend of the same post harmless.
+ */
+export async function saveLocalConnectorCaptures(captures: LocalCapture[]): Promise<{ queued: string[]; full: boolean }> {
+  if (!(await hasPermission())) throw new LocalCompanionError("LOCAL_PERMISSION_REQUIRED");
+  const pending = new Set((await outbox.summary()).map((job) => job.id));
+  const queued: string[] = [];
+  let full = false;
+  for (const capture of captures) {
+    if (pending.has(capture.id)) { queued.push(capture.id); continue; }
+    try {
+      await outbox.enqueue(capture, []);
+      queued.push(capture.id);
+    } catch (error) {
+      if (error instanceof LocalCompanionError && error.code === "LOCAL_OUTBOX_FULL") { full = true; break; }
+      throw error;
+    }
+  }
+  await scheduleRetry();
+  await outbox.flush({ force: true, limit: LOCAL_OUTBOX_MAX_JOBS }).catch(() => []);
+  await scheduleRetry();
+  return { queued, full };
 }
 
 async function dispatch(command: LocalCommand): Promise<LocalCommandResult> {

@@ -355,6 +355,9 @@ export const readPendingArchiveUpload = async (
 
 const ARCHIVE_OUTBOX_ERROR_MAX_BYTES = 64 * 1024;
 
+/** The account's plan backs up less per item than this page snapshot needs. */
+export const ARCHIVE_PLAN_MEDIA_LIMIT_ERROR = "Not backed up — larger than the Free plan backs up for one item.";
+
 const responseError = async (response: Response, signal: AbortSignal): Promise<string> => {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > ARCHIVE_OUTBOX_ERROR_MAX_BYTES) {
@@ -394,10 +397,11 @@ const responseError = async (response: Response, signal: AbortSignal): Promise<s
     }
     text = new TextDecoder().decode(bytes);
   }
-  let payload: { error?: unknown } | null = null;
+  let payload: { error?: unknown; code?: unknown } | null = null;
   try {
-    payload = JSON.parse(text) as { error?: unknown };
+    payload = JSON.parse(text) as { error?: unknown; code?: unknown };
   } catch {}
+  if (payload?.code === "plan-item-media-limit") return ARCHIVE_PLAN_MEDIA_LIMIT_ERROR;
   if (typeof payload?.error === "string" && payload.error.trim()) return payload.error.trim().slice(0, 240);
   return `${response.status} ${response.statusText}`.trim().slice(0, 240);
 };
@@ -982,6 +986,22 @@ export class ArchiveOutbox {
       const error = responseFailure || `${response.status} ${response.statusText}`.trim().slice(0, 240);
       if (response.status === 401 || response.status === 403) {
         authRejected = true;
+      }
+      if (job.mode === "upload" && response.status === 413 && error === ARCHIVE_PLAN_MEDIA_LIMIT_ERROR) {
+        // The plan, not the page, is the limit: a server capture would hit it
+        // too. Keep the snapshot on this device and stop retrying it.
+        const stillReadable = job.locallyRetained === true && body && this.isUploadedArchiveRetained
+          ? await this.isUploadedArchiveRetained(job.itemId, job.updatedAt, body.size).catch(() => false)
+          : false;
+        if (stillReadable) {
+          if (!await this.removeJobs([job], connectionCurrent)) return cancelled();
+          await this.deleteJobFiles([job]);
+          result.retainedLocally += 1;
+        } else {
+          await this.markTerminal(job, error);
+          result.terminal += 1;
+        }
+        continue;
       }
       if (job.mode === "upload" && (response.status === 400 || response.status === 413 || response.status === 415 || response.status === 422)) {
         // A page only this browser can reach cannot anchor a cloud archive

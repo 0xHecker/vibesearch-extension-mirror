@@ -152,7 +152,7 @@ const describeConnectorOutcome = (
 ): string => {
   if (outcome.error) return outcome.error;
   if (outcome.cancelled) {
-    return `${who}: cancelled — ${outcome.pushed} synced before stopping.`;
+    return `${who}: cancelled — ${outcome.pushed} saved before stopping.`;
   }
   if (outcome.fetched === 0) {
     return outcome.hasMore
@@ -160,7 +160,7 @@ const describeConnectorOutcome = (
       : `${who}: already up to date — nothing new to sync.`;
   }
   const parts = [
-    `${outcome.pushed} new item${outcome.pushed === 1 ? "" : "s"} synced`,
+    `${outcome.pushed} new item${outcome.pushed === 1 ? "" : "s"} saved`,
   ];
   if (outcome.skipped) parts.push(`${outcome.skipped} already saved`);
   if (outcome.failed) parts.push(`${outcome.failed} failed`);
@@ -582,7 +582,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             job.id,
             job.label,
             "success",
-            `Synced ${results.length} account${results.length === 1 ? "" : "s"} — ${pushed} new item${pushed === 1 ? "" : "s"} to Vibesearch.`,
+            `Synced ${results.length} account${results.length === 1 ? "" : "s"} — ${pushed} new item${pushed === 1 ? "" : "s"} saved to your library.`,
           );
         }
         sendResponse({ ok: true });

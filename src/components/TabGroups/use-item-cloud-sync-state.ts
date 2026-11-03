@@ -1,7 +1,7 @@
 import * as React from "react";
 
 /** What this device knows about one item's backup state. */
-export type ItemCloudSyncState = "synced" | "pending" | "not-connected" | "unknown";
+export type ItemCloudSyncState = "synced" | "pending" | "not-connected" | "cloud-limit" | "unknown";
 
 type CachedState = { value: ItemCloudSyncState; readAt: number };
 
@@ -84,6 +84,8 @@ export const itemCloudSyncLabel = (state: ItemCloudSyncState): string => {
       return "Waiting to back up — it will upload in the background";
     case "not-connected":
       return "On this device only. Log in with Google to back it up.";
+    case "cloud-limit":
+      return "Not backed up — cloud limit reached. It stays on this device; upgrade to Pro to back it up.";
     case "unknown":
       return "Checking backup state…";
   }

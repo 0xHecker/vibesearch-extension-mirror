@@ -8,6 +8,7 @@ import { spacesController } from "@src/services/controllers/spaces.controller";
 import { tagsController } from "@src/services/controllers/tags.controller";
 import { browserBookmarkImportService } from "@src/services/browser-bookmark-import";
 import { cloudAuthService } from "@src/services/cloud-auth";
+import { cloudBillingService } from "@src/services/cloud-billing";
 import { createCloudAuthAuthority } from "@src/services/cloud-auth-authority";
 import {
   clearCloudPullState,
@@ -17,6 +18,7 @@ import {
 } from "@src/services/cloud-sync";
 import { databaseManager } from "@src/services/db-manager";
 import { githubStarsImportService } from "@src/services/github-stars-import";
+import { socialImportService } from "@src/services/social-import";
 import { OCR_SUPPORTED, ocrService } from "@src/services/ocr.service";
 import { OffscreenRouter } from "@src/services/router";
 import { syncService } from "@src/services/sync.service";
@@ -78,7 +80,17 @@ function createImportControllers(changes: DatabaseChangePublisher) {
     },
   };
 
-  return { browserBookmarks, githubStars };
+  const socialImport = {
+    async importItems(
+      payload: Parameters<typeof socialImportService.importItems>[0],
+    ) {
+      return changes.whileSuppressed(() =>
+        socialImportService.importItems(payload),
+      );
+    },
+  };
+
+  return { browserBookmarks, githubStars, socialImport };
 }
 
 function createCloudControllers() {
@@ -176,6 +188,9 @@ export function registerOffscreenServices(
   router.registerService("githubStars", imports.githubStars, {
     methods: ["importStars"],
   });
+  router.registerService("socialImport", imports.socialImport, {
+    methods: ["importItems"],
+  });
   router.registerService("cloudSync", cloud.cloudSync, {
     methods: [
       "status",
@@ -187,6 +202,9 @@ export function registerOffscreenServices(
       "cancelAndClear",
       "itemSyncState",
     ],
+  });
+  router.registerService("cloudBilling", cloudBillingService, {
+    methods: ["summary", "setAiAuto", "processSkipped", "checkout", "portal"],
   });
   router.registerService("cloudAuth", cloud.cloudAuth, {
     methods: ["status", "connect", "disconnect", "connection", "validateConnection", "rejectConnection"],

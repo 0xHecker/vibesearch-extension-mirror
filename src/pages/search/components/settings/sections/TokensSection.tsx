@@ -7,6 +7,7 @@ import { showErrorToast, showSuccessToast } from "@src/utils/toast-feedback";
 import { SectionHeading, SettingGroup, SettingRow, SettingSwitch } from "../SettingsPrimitives";
 import { GitHubIcon, GoogleIcon, NotionIcon } from "../BrandIcons";
 import { SocialConnectors } from "./SocialConnectors";
+import { BillingPanel } from "./BillingPanel";
 import type { CloudAuthStatus } from "@src/services/cloud-auth";
 import type { CloudSyncAllResult } from "@src/services/cloud-sync";
 import type { NotionConnectionStatus } from "@src/services/notion-auth";
@@ -462,6 +463,8 @@ export function TokensSection() {
           />
         </SettingRow>
       </SettingGroup>
+
+      {cloudRow === "connected" && <BillingPanel />}
 
       <SettingGroup label="GitHub">
         <SettingRow
