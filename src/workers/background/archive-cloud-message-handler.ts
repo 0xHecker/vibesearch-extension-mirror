@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { shouldScheduleCloudSyncContinuation } from "@src/services/cloud-sync-continuation";
+import {
+  cloudSyncPushStopped,
+  shouldScheduleCloudSyncContinuation,
+} from "@src/services/cloud-sync-continuation";
 import type { CloudSyncAllResult } from "@src/services/cloud-sync";
 import {
   PAGE_ARCHIVE_ABORT_MESSAGE,
@@ -12,12 +15,14 @@ import {
   abortArchiveCapture,
   appendArchiveCaptureChunk,
   areArchiveWritesSuspended,
+  ARCHIVE_FULL_SYNC_DRAIN_LIMIT,
   captureArchiveForPreviewRecovery,
   claimAnonymousArchives,
   drainArchiveOutboxNow,
   finishArchiveCapture,
   purgeArchivedItems,
   scheduleArchiveOutboxRetry,
+  queueMissingCloudArchives,
   triggerArchiveOutboxDrain,
 } from "@src/workers/background/archive-orchestrator";
 import {
@@ -61,6 +66,85 @@ type SendResponse = Parameters<
 
 type ArchiveCloudHandlerDependencies = {
   deleteAllLocalData: () => Promise<{ deletedCollections: number }>;
+};
+
+/** Items, then snapshots, up to the account; then what other devices added. */
+const runFullCloudSync = async () => {
+  if (!isOnline())
+    throw new Error("You’re offline. Reconnect, then try syncing again.");
+  sendProcessStatus(
+    "cloud-manual-sync",
+    "Cloud library",
+    "processing",
+    "Checking local records and syncing them to your account…",
+  );
+  const result = await sendForwardedToOffscreen<CloudSyncAllResult>({
+    service: "cloudSync",
+    type: "syncAll",
+    payload: { pageSize: 250, maxBatches: 25 },
+  });
+  if (shouldScheduleCloudSyncContinuation(result.push)) {
+    await scheduleCloudSyncContinuation();
+  }
+  if (cloudSyncPushStopped(result.push)) {
+    const refusedByServer =
+      result.push.reason === "invalid-auth" ||
+      (result.push.reason === "http-error" &&
+        /^(401|403)\b/.test(result.push.error || ""));
+    if (refusedByServer) {
+      throw new Error(
+        "Your Vibesearch session expired. Reconnect your cloud account and try again.",
+      );
+    }
+    if (result.push.reason === "missing-token") {
+      throw new Error("Connect your cloud account to sync this library.");
+    }
+    throw new Error(
+      result.push.error || `Cloud sync stopped: ${result.push.reason}`,
+    );
+  }
+
+  const archive = await (async () => {
+    await claimAnonymousArchives();
+    await queueMissingCloudArchives({ force: true });
+    return drainArchiveOutboxNow(ARCHIVE_FULL_SYNC_DRAIN_LIMIT);
+  })();
+  if (archive.remaining > 0 && archive.reason !== "missing-token") {
+    await scheduleArchiveOutboxRetry();
+  }
+  if (archive.reason === "auth-required" || archive.tokenRejected) {
+    throw new Error(
+      "Your Vibesearch session expired. Reconnect your cloud account and try again.",
+    );
+  }
+  if (archive.reason === "missing-token") {
+    // No usable credential on this device — not a refusal, so the account is
+    // left alone and the user is told what to do.
+    throw new Error("Connect your cloud account to back up archives.");
+  }
+
+  // Two-way: hand this device's changes over, then bring the others' down.
+  const pulled = await pullCloudChanges();
+  const remaining = result.push.remaining + archive.remaining;
+  const arrived = pulled?.inserted ?? 0;
+  const arrivedNote =
+    arrived > 0
+      ? ` ${arrived.toLocaleString()} ${arrived === 1 ? "item" : "items"} from your other devices arrived.`
+      : "";
+  const refused = result.push.refusedRefs?.length ?? 0;
+  const refusedNote =
+    refused > 0
+      ? ` ${refused.toLocaleString()} ${refused === 1 ? "record" : "records"} could not be uploaded and will be tried again on the next sync.`
+      : "";
+  sendProcessStatus(
+    "cloud-manual-sync",
+    "Cloud library",
+    "success",
+    remaining > 0
+      ? `Checked ${result.scanned.toLocaleString()} local records; ${remaining.toLocaleString()} uploads will continue in the background.${refusedNote}${arrivedNote}`
+      : `Checked and synced ${result.scanned.toLocaleString()} local records.${refusedNote}${arrivedNote}`,
+  );
+  return { ...result, archive, pull: pulled };
 };
 
 export const handleArchiveCloudMessage = (
@@ -250,10 +334,17 @@ export const handleArchiveCloudMessage = (
 
   if (
     request.target === "background" &&
-    request.type === "ARCHIVE_CLAIM_ANON"
+    request.type === "CLOUD_ACCOUNT_CONNECTED"
   ) {
     if (isTrustedExtensionSender(sender)) {
-      void claimAnonymousArchives();
+      void runBackgroundDataJob(runFullCloudSync).catch((error) => {
+        sendProcessStatus(
+          "cloud-manual-sync",
+          "Cloud library",
+          "error",
+          error instanceof Error ? error.message : "Cloud sync failed.",
+        );
+      });
     }
     return;
   }
@@ -383,77 +474,7 @@ export const handleArchiveCloudMessage = (
       sendResponse({ success: false, error: "UNAUTHORIZED_CONTEXT" });
       return true;
     }
-    void runBackgroundDataJob(async () => {
-      if (!isOnline())
-        throw new Error("You’re offline. Reconnect, then try syncing again.");
-      sendProcessStatus(
-        "cloud-manual-sync",
-        "Cloud library",
-        "processing",
-        "Checking local records and syncing them to your account…",
-      );
-      const result = await sendForwardedToOffscreen<CloudSyncAllResult>({
-        service: "cloudSync",
-        type: "syncAll",
-        payload: { pageSize: 250, maxBatches: 25 },
-      });
-      if (shouldScheduleCloudSyncContinuation(result.push)) {
-        await scheduleCloudSyncContinuation();
-      }
-      if (result.push.reason && result.push.reason !== "empty") {
-        const refusedByServer =
-          result.push.reason === "invalid-auth" ||
-          (result.push.reason === "http-error" &&
-            /^(401|403)\b/.test(result.push.error || ""));
-        if (refusedByServer) {
-          throw new Error(
-            "Your Vibesearch session expired. Reconnect your cloud account and try again.",
-          );
-        }
-        if (result.push.reason === "missing-token") {
-          throw new Error("Connect your cloud account to sync this library.");
-        }
-        throw new Error(
-          result.push.error || `Cloud sync stopped: ${result.push.reason}`,
-        );
-      }
-
-      const archive = await (async () => {
-        await claimAnonymousArchives();
-        return drainArchiveOutboxNow();
-      })();
-      if (archive.remaining > 0 && archive.reason !== "missing-token") {
-        await scheduleArchiveOutboxRetry();
-      }
-      if (archive.reason === "auth-required" || archive.tokenRejected) {
-        throw new Error(
-          "Your Vibesearch session expired. Reconnect your cloud account and try again.",
-        );
-      }
-      if (archive.reason === "missing-token") {
-        // No usable credential on this device — not a refusal, so the account is
-        // left alone and the user is told what to do.
-        throw new Error("Connect your cloud account to back up archives.");
-      }
-
-      // Two-way: hand this device's changes over, then bring the others' down.
-      const pulled = await pullCloudChanges();
-      const remaining = result.push.remaining + archive.remaining;
-      const arrived = pulled?.inserted ?? 0;
-      const arrivedNote =
-        arrived > 0
-          ? ` ${arrived.toLocaleString()} ${arrived === 1 ? "item" : "items"} from your other devices arrived.`
-          : "";
-      sendProcessStatus(
-        "cloud-manual-sync",
-        "Cloud library",
-        "success",
-        remaining > 0
-          ? `Checked ${result.scanned.toLocaleString()} local records; ${remaining.toLocaleString()} uploads will continue in the background.${arrivedNote}`
-          : `Checked and synced ${result.scanned.toLocaleString()} local records.${arrivedNote}`,
-      );
-      return { ...result, archive, pull: pulled };
-    })
+    void runBackgroundDataJob(runFullCloudSync)
       .then((payload) => sendResponse({ success: true, payload }))
       .catch((error) => {
         const detail =

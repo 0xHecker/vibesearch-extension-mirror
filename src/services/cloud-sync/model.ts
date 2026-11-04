@@ -96,6 +96,8 @@ export type CloudSyncDrainResult = {
   remaining: number;
   reason?: "empty" | "missing-token" | "invalid-auth" | "http-error" | "network-error" | "invalid-response" | "cancelled" | "unresolved";
   error?: string;
+  /** Records the server refused. The next full sync offers them again. */
+  refusedRefs?: CloudSyncEntityRef[];
 };
 
 export type CloudSyncBatchOptions = {
@@ -119,7 +121,7 @@ export type CloudSyncAllResult = {
 
 export type CloudSyncPushItemResult = {
   ready: boolean;
-  reason?: "missing-local-item" | "still-queued";
+  reason?: "missing-local-item" | "still-queued" | "cloud-item-limit" | "refused-by-server";
   push?: CloudSyncDrainResult;
 };
 

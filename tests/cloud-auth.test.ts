@@ -467,3 +467,28 @@ test("Firebase expiry parsing accepts base64url JWT payloads and rejects opaque 
   expect(firebaseTokenUserId("dev:local-user")).toBe("local-user");
   expect(firebaseTokenExpiresAt("opaque")).toBe(0);
 });
+
+test("development auto-connect respects an explicit disconnect until the next connect", async () => {
+  const now = 1_000_000;
+  const local = storage();
+  let requests = 0;
+  const service = new CloudAuthService({
+    storage: local.adapter,
+    now: () => now,
+    autoConnect: true,
+    requestHostedToken: async () => {
+      requests += 1;
+      return { token: "dev:user_demo", expiresAt: now + 60_000, user: { ...profile, uid: "user_demo" } };
+    },
+  });
+
+  expect(await service.getToken()).toBe("dev:user_demo");
+  await service.disconnect();
+  const issued = requests;
+  expect(await service.getToken()).toBe("");
+  expect(await service.status()).toMatchObject({ connected: false, optedIn: false });
+  expect(requests).toBe(issued);
+
+  await service.connect();
+  expect(await service.getToken()).toBe("dev:user_demo");
+});

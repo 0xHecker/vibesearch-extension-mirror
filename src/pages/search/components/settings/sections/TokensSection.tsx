@@ -304,8 +304,8 @@ export function TokensSection() {
       setCloudState(status);
       showSuccessToast(
         status.user?.email
-          ? `Signed in as ${status.user.email}. Pending saves are uploading now.`
-          : "Signed in. Pending saves are uploading now.",
+          ? `Signed in as ${status.user.email}. Your library and snapshots are syncing now.`
+          : "Signed in. Your library and snapshots are syncing now.",
       );
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : "";

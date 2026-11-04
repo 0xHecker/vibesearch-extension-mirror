@@ -3,6 +3,8 @@ import { beforeEach, afterEach, expect, test } from "bun:test";
 import {
   ArchiveOutbox,
   ARCHIVE_CAPTURE_MAX_ATTEMPTS,
+  ARCHIVE_PLAN_ITEM_LIMIT_ERROR,
+  ARCHIVE_PLAN_ITEM_LIMIT_RETRY_MS,
   ARCHIVE_SESSION_CAPTURE_MAX_ATTEMPTS,
   archiveRetryDelayMs,
   normalizeArchiveOutbox,
@@ -1079,5 +1081,47 @@ test("a local-only page keeps its offline snapshot when the cloud refuses the ta
     convertedToServerCapture: 0,
     remaining: 0,
   });
+  expect(await harness.outbox.list()).toEqual([]);
+});
+
+test("a full plan keeps the snapshot queued and checks again later", async () => {
+  const responses: number[] = [];
+  const harness = createHarness({
+    fetcher: async () => {
+      responses.push(413);
+      return Response.json({ error: "full", code: "plan-item-limit" }, { status: 413 });
+    },
+  });
+  const html = "<html><body>saved past the plan limit</body></html>";
+  await harness.files.put("limited.html", html);
+  await harness.outbox.enqueueUpload({ itemId: "limited", sourceUrl: "https://example.com/limited", fileName: "limited.html", byteSize: new Blob([html]).size });
+
+  const result = await harness.outbox.drain();
+
+  expect(result).toMatchObject({ deferred: 1, terminal: 0, discarded: 0, remaining: 1 });
+  expect(responses).toHaveLength(1);
+  const [job] = await harness.outbox.list();
+  expect(job?.lastError).toBe(ARCHIVE_PLAN_ITEM_LIMIT_ERROR);
+  expect(job?.nextAttemptAt).toBeGreaterThanOrEqual(1_000 + ARCHIVE_PLAN_ITEM_LIMIT_RETRY_MS);
+  expect(job?.terminal).toBeUndefined();
+  expect(await harness.files.read("limited.html")).not.toBeNull();
+});
+
+test("bytes from the local cache upload like a fresh capture", async () => {
+  const bodies: string[] = [];
+  const harness = createHarness({
+    fetcher: async (_url, init) => {
+      bodies.push(await (init?.body as Blob).text());
+      return new Response(null, { status: 204 });
+    },
+  });
+  const html = "<html><body>held only on this device</body></html>";
+  const job = await harness.outbox.enqueueUploadFromBlob("cached", "https://example.com/cached", new Blob([html]));
+  expect(job.mode).toBe("upload");
+
+  const result = await harness.outbox.drain();
+
+  expect(result.uploaded).toBe(1);
+  expect(bodies).toEqual([html]);
   expect(await harness.outbox.list()).toEqual([]);
 });

@@ -9,6 +9,9 @@ import { sendForwardedToOffscreen } from "@src/workers/background/runtime";
 
 export const CLOUD_SYNC_CONTINUATION_ALARM_NAME = "cloud-sync-continuation";
 export const CLOUD_SYNC_SELECTION_LIMIT = 200;
+const LIMITED_ITEMS_CHECKED_AT_KEY = "vibesearch:cloudLimitedCheckedAt:v1";
+/** An upgrade on another device reaches this one within the hour. */
+const LIMITED_ITEMS_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 let syncInFlight: Promise<void> | null = null;
 let syncRequestVersion = 0;
@@ -51,6 +54,14 @@ export const pullCloudChanges = async (): Promise<
   }
 };
 
+const requeueLimitedItemsWhenDue = async (): Promise<void> => {
+  const row = await chrome.storage.local.get(LIMITED_ITEMS_CHECKED_AT_KEY);
+  const checkedAt = Number(row[LIMITED_ITEMS_CHECKED_AT_KEY]) || 0;
+  if (Date.now() - checkedAt < LIMITED_ITEMS_CHECK_INTERVAL_MS) return;
+  await chrome.storage.local.set({ [LIMITED_ITEMS_CHECKED_AT_KEY]: Date.now() });
+  await sendForwardedToOffscreen<number>({ service: "cloudSync", type: "requeueLimitedItems" });
+};
+
 export const triggerCloudSync = (): Promise<void> => {
   if (!isOnline()) return Promise.resolve();
   syncRequestVersion += 1;
@@ -60,6 +71,9 @@ export const triggerCloudSync = (): Promise<void> => {
   const run = (async () => {
     if (!await legacyCloudEnabled()) return;
     try {
+      await requeueLimitedItemsWhenDue().catch((error) => {
+        console.warn("[cloudSync] plan room check skipped", error);
+      });
       const rawResult = await sendForwardedToOffscreen<unknown>({
         service: "cloudSync",
         type: "drain",

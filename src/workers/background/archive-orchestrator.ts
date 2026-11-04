@@ -1,9 +1,12 @@
 import { legacyCloudEnabled } from "@src/services/extension-policy";
 import { getArchiveCache } from "@src/services/archive-cache";
+import { getArchiveCloudConnection } from "@src/services/cloud-connection";
 import { ArchiveCaptureSessionManager } from "@src/services/archive-capture-session";
 import { collectArchiveItemIds } from "@src/services/archive-identity";
 import {
   ARCHIVE_OUTBOX_DRAIN_LIMIT,
+  ARCHIVE_OUTBOX_MAX_FILE_BYTES,
+  ARCHIVE_PLAN_ITEM_LIMIT_RETRY_MS,
   ArchiveOutbox,
   type ArchiveOutboxDrainResult,
   createChromeArchiveOutboxStorage,
@@ -25,8 +28,16 @@ import { normalizeHttpUrl } from "@src/workers/background/import-utils";
 import { sendProcessStatus } from "@src/workers/background/process-status";
 import { sendForwardedToOffscreen } from "@src/workers/background/runtime";
 import { z } from "zod";
+import {
+  queueMissingArchives,
+  type ArchiveBackfillResult,
+} from "@src/services/archive-cloud-backfill";
 
 export const ARCHIVE_OUTBOX_RETRY_ALARM_NAME = "archive-outbox-retry";
+/** A full sync may send more than a routine drain: someone is waiting on it. */
+export const ARCHIVE_FULL_SYNC_DRAIN_LIMIT = 8;
+const ARCHIVE_BACKFILL_CHECKED_AT_KEY = "vibesearch:archiveBackfillCheckedAt:v1";
+const ARCHIVE_BACKFILL_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 type CloudSyncPushItemResponse = { ready?: boolean; reason?: string };
 export type ArchiveCaptureResult = {
@@ -58,7 +69,11 @@ const archiveOutbox = new ArchiveOutbox({
       ready: false,
       reason: result.reason || "ITEM_NOT_SYNCED",
       retryAfterMs:
-        result.reason === "missing-local-item" ? 5 * 60_000 : 30_000,
+        result.reason === "cloud-item-limit" || result.reason === "refused-by-server"
+          ? ARCHIVE_PLAN_ITEM_LIMIT_RETRY_MS
+          : result.reason === "missing-local-item"
+            ? 5 * 60_000
+            : 30_000,
     };
   },
   retainUploadedArchive: (itemId, body, updatedAt) =>
@@ -511,8 +526,42 @@ export async function cleanupArchiveData(): Promise<void> {
   await Promise.all([archiveCache.cleanup(), archiveOutbox.cleanup()]);
 }
 
-export async function drainArchiveOutboxNow(): Promise<ArchiveOutboxDrainResult> {
-  return archiveOutbox.drainNow(ARCHIVE_OUTBOX_DRAIN_LIMIT);
+export async function drainArchiveOutboxNow(
+  limit = ARCHIVE_OUTBOX_DRAIN_LIMIT,
+): Promise<ArchiveOutboxDrainResult> {
+  return archiveOutbox.drainNow(limit);
+}
+
+/**
+ * Queue the local snapshots the signed-in account lacks. A sync the user can see
+ * always checks; otherwise this runs at most every few hours.
+ */
+export async function queueMissingCloudArchives(
+  options: { force?: boolean } = {},
+): Promise<ArchiveBackfillResult | undefined> {
+  if (!await legacyCloudEnabled() || writesSuspended) return undefined;
+  if (!options.force) {
+    const row = await chrome.storage.local.get(ARCHIVE_BACKFILL_CHECKED_AT_KEY);
+    const checkedAt = Number(row[ARCHIVE_BACKFILL_CHECKED_AT_KEY]) || 0;
+    if (Date.now() - checkedAt < ARCHIVE_BACKFILL_INTERVAL_MS) return undefined;
+  }
+  try {
+    const result = await queueMissingArchives({
+      cachedItemIds: async () => (await archiveCache.list()).map((entry) => entry.itemId),
+      queuedItemIds: async () => (await archiveOutbox.list()).map((job) => job.itemId),
+      getConnection: getArchiveCloudConnection,
+      read: (itemId) => archiveCache.get(itemId),
+      enqueue: async (itemId, sourceUrl, body) => {
+        await archiveOutbox.enqueueUploadFromBlob(itemId, sourceUrl, body);
+      },
+      maxFileBytes: ARCHIVE_OUTBOX_MAX_FILE_BYTES,
+    });
+    await chrome.storage.local.set({ [ARCHIVE_BACKFILL_CHECKED_AT_KEY]: Date.now() });
+    return result;
+  } catch (cause) {
+    console.warn("[archive] checking for missing snapshots failed", cause);
+    return undefined;
+  }
 }
 
 export function appendArchiveCaptureChunk(

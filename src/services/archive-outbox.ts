@@ -357,6 +357,9 @@ const ARCHIVE_OUTBOX_ERROR_MAX_BYTES = 64 * 1024;
 
 /** The account's plan backs up less per item than this page snapshot needs. */
 export const ARCHIVE_PLAN_MEDIA_LIMIT_ERROR = "Not backed up — larger than the Free plan backs up for one item.";
+export const ARCHIVE_PLAN_ITEM_LIMIT_ERROR = "Not backed up yet — this plan's item limit is full.";
+/** A full plan is cheap to re-check and clears when the account upgrades or frees room. */
+export const ARCHIVE_PLAN_ITEM_LIMIT_RETRY_MS = 6 * 60 * 60 * 1000;
 
 const responseError = async (response: Response, signal: AbortSignal): Promise<string> => {
   const declared = Number(response.headers.get("content-length"));
@@ -402,6 +405,7 @@ const responseError = async (response: Response, signal: AbortSignal): Promise<s
     payload = JSON.parse(text) as { error?: unknown; code?: unknown };
   } catch {}
   if (payload?.code === "plan-item-media-limit") return ARCHIVE_PLAN_MEDIA_LIMIT_ERROR;
+  if (payload?.code === "plan-item-limit") return ARCHIVE_PLAN_ITEM_LIMIT_ERROR;
   if (typeof payload?.error === "string" && payload.error.trim()) return payload.error.trim().slice(0, 240);
   return `${response.status} ${response.statusText}`.trim().slice(0, 240);
 };
@@ -539,6 +543,25 @@ export class ArchiveOutbox {
       }
     }
     return job;
+  }
+
+  /** Queue bytes this device already holds, such as a copy in the archive cache. */
+  async enqueueUploadFromBlob(itemId: string, sourceUrl: string, body: Blob): Promise<ArchiveOutboxJob> {
+    const fileName = this.createFileName();
+    const writer = await this.files.create(fileName);
+    try {
+      const reader = body.stream().getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await writer.write(value);
+      }
+      await writer.close();
+    } catch (error) {
+      await writer.abort().catch(() => {});
+      throw error;
+    }
+    return this.enqueueUpload({ itemId, sourceUrl, fileName, byteSize: body.size });
   }
 
   async enqueueServerCapture(
@@ -986,6 +1009,11 @@ export class ArchiveOutbox {
       const error = responseFailure || `${response.status} ${response.statusText}`.trim().slice(0, 240);
       if (response.status === 401 || response.status === 403) {
         authRejected = true;
+      }
+      if (response.status === 413 && error === ARCHIVE_PLAN_ITEM_LIMIT_ERROR) {
+        await this.deferJob(job, error, ARCHIVE_PLAN_ITEM_LIMIT_RETRY_MS, connectionCurrent);
+        result.deferred += 1;
+        continue;
       }
       if (job.mode === "upload" && response.status === 413 && error === ARCHIVE_PLAN_MEDIA_LIMIT_ERROR) {
         // The plan, not the page, is the limit: a server capture would hit it

@@ -44,10 +44,18 @@ export function BillingPanel() {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
 
+  const lastPlan = React.useRef<BillingSummary["plan"] | null>(null);
+
   const refresh = React.useCallback(async () => {
     try {
-      setSummary(await callBilling<BillingSummary>("summary"));
+      const next = await callBilling<BillingSummary>("summary");
+      setSummary(next);
       setError(null);
+      if (lastPlan.current === "free" && next.plan === "pro") {
+        showSuccessToast("You're on Pro. Backing up the rest of your library now.");
+        void chrome.runtime.sendMessage({ target: "background", type: "CLOUD_SYNC_NOW" });
+      }
+      lastPlan.current = next.plan;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load your plan.");
     }

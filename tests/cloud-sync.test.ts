@@ -5,6 +5,7 @@ import {
   cloudSyncRefsForDocs,
   cloudSyncRefsForRxChange,
   CLOUD_SYNC_PUSH_BATCH_MAX,
+  CLOUD_LIMITED_ITEMS_KEY,
   CLOUD_SYNC_QUEUE_KEY,
   CLOUD_SYNC_TOKEN_KEY,
   CloudSyncService,
@@ -984,6 +985,10 @@ const connectedDrainFixture = async () => {
     values,
     queued,
     hooks,
+    serviceOptions: {
+      getCredentials: () => auth.getCredentials(),
+      getCollectionResolver: async () => fake.resolve,
+    },
     service: (fetcher: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) => new CloudSyncService({
       getCredentials: () => auth.getCredentials(),
       getCollectionResolver: async () => fake.resolve,
@@ -995,3 +1000,114 @@ const connectedDrainFixture = async () => {
     },
   };
 };
+
+const refusingFetcher = (refusedId: string, seen: string[] = []) => async (_input: RequestInfo | URL, init?: RequestInit) => {
+  const body = JSON.parse(String(init?.body)) as { changes: CloudSyncChange[] };
+  seen.push(...body.changes.map((change) => change.id));
+  const index = body.changes.findIndex((change) => change.id === refusedId);
+  return index >= 0
+    ? Response.json({ error: "invalid sync change", index }, { status: 400 })
+    : pushAcknowledgement(body.changes);
+};
+
+test("one record the server refuses does not hold back the rest of the library", async () => {
+  const fixture = await connectedDrainFixture();
+  try {
+    const seen: string[] = [];
+    const result = await fixture.service(refusingFetcher("queued-3", seen)).drain({ batchSize: 10, maxBatches: 25 });
+    expect(result).toMatchObject({ pushed: 10, remaining: 0, reason: "unresolved" });
+    expect(result.refusedRefs).toEqual([{ collection: "items", id: "queued-3" }]);
+    expect(result.error).toContain("refused");
+    expect(new Set(seen).size).toBe(11);
+    expect(fixture.values.get(CLOUD_SYNC_QUEUE_KEY)).toEqual([]);
+  } finally {
+    fixture.restore();
+  }
+});
+
+test("a refusal does not use up a caller's batch allowance", async () => {
+  const fixture = await connectedDrainFixture();
+  try {
+    const result = await fixture.service(refusingFetcher("queued-0")).drain({ batchSize: 10, maxBatches: 1 });
+    expect(result.pushed).toBe(10);
+    expect(result.refusedRefs).toEqual([{ collection: "items", id: "queued-0" }]);
+  } finally {
+    fixture.restore();
+  }
+});
+
+test("a 400 that names no record keeps everything queued", async () => {
+  const fixture = await connectedDrainFixture();
+  for (const body of [{ error: "at most 10 changes" }, { error: "x", index: 99 }, { error: "x", index: -1 }, { error: "x", index: "1" }]) {
+    const result = await fixture.service(async () => Response.json(body, { status: 400 })).drain({ batchSize: 10, maxBatches: 2 });
+    expect(result).toMatchObject({ reason: "http-error", pushed: 0, remaining: 11 });
+    expect(fixture.values.get(CLOUD_SYNC_QUEUE_KEY)).toEqual(fixture.queued);
+  }
+  const unreadable = await fixture.service(async () => new Response("<html>", { status: 400 })).drain({ batchSize: 10, maxBatches: 2 });
+  expect(unreadable).toMatchObject({ reason: "http-error", remaining: 11 });
+  fixture.restore();
+});
+
+test("pushItem does not call a refused item ready", async () => {
+  const fixture = await connectedDrainFixture();
+  try {
+    const service = fixture.service(refusingFetcher("queued-3"));
+    expect(await service.pushItem("queued-3")).toMatchObject({ ready: false, reason: "refused-by-server" });
+    expect(await service.pushItem("queued-4")).toMatchObject({ ready: true });
+  } finally {
+    fixture.restore();
+  }
+});
+
+const limitedFixture = async (limitedIds: string[]) => {
+  const fixture = await connectedDrainFixture();
+  fixture.values.set(CLOUD_SYNC_QUEUE_KEY, []);
+  fixture.values.set(CLOUD_LIMITED_ITEMS_KEY, { userId: "user-1", itemIds: limitedIds });
+  return fixture;
+};
+
+test("items held back by a full plan are queued again once the account has room", async () => {
+  const fixture = await limitedFixture(["queued-1", "queued-2", "queued-3", "gone-from-this-device"]);
+  try {
+    const service = new CloudSyncService({
+      ...fixture.serviceOptions,
+      getCloudRoom: async () => 2,
+    });
+    expect(await service.requeueLimitedItems()).toBe(2);
+    const queue = fixture.values.get(CLOUD_SYNC_QUEUE_KEY) as Array<{ id: string }>;
+    expect(queue.map((ref) => ref.id).sort()).toEqual(["queued-1", "queued-2"]);
+  } finally {
+    fixture.restore();
+  }
+});
+
+test("nothing is queued or asked for while the plan stays full", async () => {
+  const fixture = await limitedFixture(["queued-1"]);
+  try {
+    const full = new CloudSyncService({ ...fixture.serviceOptions, getCloudRoom: async () => 0 });
+    expect(await full.requeueLimitedItems()).toBe(0);
+    expect(fixture.values.get(CLOUD_SYNC_QUEUE_KEY)).toEqual([]);
+
+    fixture.values.set(CLOUD_LIMITED_ITEMS_KEY, { userId: "user-1", itemIds: [] });
+    let asked = 0;
+    const nothingHeld = new CloudSyncService({
+      ...fixture.serviceOptions,
+      getCloudRoom: async () => { asked += 1; return 100; },
+    });
+    expect(await nothingHeld.requeueLimitedItems()).toBe(0);
+    expect(asked).toBe(0);
+  } finally {
+    fixture.restore();
+  }
+});
+
+test("another account's held-back items are left alone", async () => {
+  const fixture = await limitedFixture([]);
+  fixture.values.set(CLOUD_LIMITED_ITEMS_KEY, { userId: "someone-else", itemIds: ["queued-1"] });
+  try {
+    const service = new CloudSyncService({ ...fixture.serviceOptions, getCloudRoom: async () => 5 });
+    expect(await service.requeueLimitedItems()).toBe(0);
+  } finally {
+    fixture.restore();
+  }
+});

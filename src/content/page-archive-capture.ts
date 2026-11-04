@@ -16,7 +16,12 @@ import {
   ARCHIVE_FILENAME_REPLACED_CHARACTERS,
 } from "@src/services/archive-capture-options";
 import { isSafeArchiveResourceUrl } from "@src/services/archive-resource-url";
-import { mergeCapturedCssWithOriginal } from "@src/services/archive-resource-hints";
+import {
+  isEmbeddedImage,
+  isPlaceholderImageSource,
+  mergeCapturedCssWithOriginal,
+  pickSrcsetCandidate,
+} from "@src/services/archive-resource-hints";
 
 type SingleFilePageData = {
   content?: string;
@@ -37,6 +42,9 @@ type OriginalResourceHint = {
   tagName: string;
   attributes: Record<string, string>;
   styleText?: string;
+  /** What this image shows or would show, for when SingleFile could not embed it. */
+  imageSource?: string;
+  imageLoaded?: boolean;
 };
 
 let activeContext: CaptureContext | null = null;
@@ -261,6 +269,41 @@ const RESOURCE_ATTRIBUTES = [
   "xlink:href",
 ] as const;
 
+const LAZY_IMAGE_SOURCE_ATTRIBUTES = ["data-src", "data-lazy-src", "data-original", "data-lazy", "data-url"];
+
+/**
+ * The address of the picture an image element stands for. Off-screen images are
+ * often not loaded yet: they hold only a `srcset`, a `<picture>` source, or a
+ * lazy-loading library's data attribute.
+ */
+const imageIsLoaded = (image: HTMLImageElement): boolean =>
+  image.complete && image.naturalWidth > 1 && Boolean(image.currentSrc) && !isPlaceholderImageSource(image.currentSrc);
+
+const imageSourceFor = (image: HTMLImageElement): string | undefined => {
+  if (imageIsLoaded(image)) return image.currentSrc;
+  const pictureSource = image.parentElement?.tagName === "PICTURE"
+    ? [...image.parentElement.querySelectorAll("source[srcset]")].find((source) => {
+        const media = source.getAttribute("media");
+        return !media || window.matchMedia(media).matches;
+      })
+    : undefined;
+  const srcset = pictureSource?.getAttribute("srcset") || image.getAttribute("srcset") || image.getAttribute("data-srcset");
+  const fromSrcset = srcset
+    ? pickSrcsetCandidate(srcset, image.getBoundingClientRect().width, window.devicePixelRatio)
+    : null;
+  const fromLazyLibrary = LAZY_IMAGE_SOURCE_ATTRIBUTES
+    .map((name) => image.getAttribute(name)?.trim())
+    .find((value) => value && !isPlaceholderImageSource(value));
+  const written = image.getAttribute("src");
+  const chosen = fromSrcset || fromLazyLibrary || (isPlaceholderImageSource(written) ? null : written);
+  if (!chosen) return undefined;
+  try {
+    return new URL(chosen, document.baseURI).toString();
+  } catch {
+    return undefined;
+  }
+};
+
 const collectOriginalResourceHints = (
   sessionId: string,
 ): {
@@ -280,13 +323,15 @@ const collectOriginalResourceHints = (
     if (style) attributes.style = style;
     const styleText =
       element.tagName.toLowerCase() === "style" ? element.textContent || "" : undefined;
-    if (Object.keys(attributes).length === 0 && !styleText) continue;
+    const imageSource = element instanceof HTMLImageElement ? imageSourceFor(element) : undefined;
+    const imageLoaded = element instanceof HTMLImageElement && imageIsLoaded(element);
+    if (Object.keys(attributes).length === 0 && !styleText && !imageSource) continue;
 
     const id = `${sessionId}-${index++}`;
     const previous = element.getAttribute(RESOURCE_HINT_ATTRIBUTE);
     element.setAttribute(RESOURCE_HINT_ATTRIBUTE, id);
     marked.push({ element, previous });
-    hints.push({ id, tagName: element.tagName.toLowerCase(), attributes, styleText });
+    hints.push({ id, tagName: element.tagName.toLowerCase(), attributes, styleText, imageSource, imageLoaded });
   }
   return {
     hints,
@@ -309,6 +354,8 @@ const restoreOriginalResourceHints = (html: string, hints: OriginalResourceHint[
     const element = parsed.querySelector(`[${RESOURCE_HINT_ATTRIBUTE}="${CSS.escape(hint.id)}"]`);
     if (!element) continue;
     restoredIds.add(hint.id);
+    const embeddedSource = element.getAttribute("src");
+    const imageWasEmbedded = isEmbeddedImage(embeddedSource, hint.imageLoaded === true);
     for (const [name, original] of Object.entries(hint.attributes)) {
       if (name === "style") {
         element.setAttribute(
@@ -319,6 +366,10 @@ const restoreOriginalResourceHints = (html: string, hints: OriginalResourceHint[
       }
       const current = element.getAttribute(name);
       if (!isUsableEmbeddedResource(current)) element.setAttribute(name, original);
+    }
+    if (hint.imageSource && !imageWasEmbedded) {
+      element.setAttribute("src", hint.imageSource);
+      element.removeAttribute("srcset");
     }
     if (hint.styleText !== undefined) {
       element.textContent = mergeCapturedCssWithOriginal(

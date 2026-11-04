@@ -322,7 +322,10 @@ export class CloudAuthService {
       expiresAt: storedExpiry || firebaseTokenExpiresAt(token),
       rejectedAt,
       user: normalizeProfile(row[CLOUD_AUTH_PROFILE_KEY]),
-      optedIn: this.autoConnect || row[CLOUD_AUTH_OPT_IN_KEY] === true || Boolean(token),
+      optedIn:
+        row[CLOUD_AUTH_OPT_IN_KEY] === true ||
+        Boolean(token) ||
+        (this.autoConnect && row[CLOUD_AUTH_OPT_IN_KEY] !== false),
     };
   }
 

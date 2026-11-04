@@ -24,9 +24,11 @@ import {
   type CloudSyncAllOptions,
   type CloudSyncAllResult,
   type CloudSyncBatchOptions,
+  type CloudSyncChange,
   type CloudSyncCollectionName,
   type CloudSyncDocBatch,
   type CloudSyncDrainResult,
+  type CloudSyncEntityRef,
   type CloudSyncItemState,
   type CloudSyncPullResult,
   type CloudSyncPushItemResult,
@@ -63,12 +65,20 @@ import {
 } from "@src/services/cloud-sync/runtime";
 import { z } from "zod";
 import { requireLegacyCloud } from "@src/services/extension-policy";
+import { cloudBillingService } from "@src/services/cloud-billing";
 import { readCloudLimitedItems, updateCloudLimitedItems } from "./cloud-limit";
 
 export type CloudSyncServiceOptions = {
   fetcher?: typeof fetch;
   getCollectionResolver?: () => Promise<CloudSyncCollectionResolver>;
   getCredentials?: (forceRefresh?: boolean) => Promise<CloudAuthCredentials>;
+  /** How many more items the account's plan can back up. */
+  getCloudRoom?: () => Promise<number>;
+};
+
+const planRoom = async (): Promise<number> => {
+  const { enforced, limits, usage } = await cloudBillingService.summary();
+  return enforced ? limits.cloudItems - usage.cloudItems : Number.MAX_SAFE_INTEGER;
 };
 
 let drainInFlight: Promise<CloudSyncDrainResult> | null = null;
@@ -92,6 +102,12 @@ function decodeCloudSyncJson(bytes: Uint8Array): JsonValue {
 function cloudSyncErrorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : "Cloud sync failed.";
 }
+
+/** The change a 400 from sync push names as the one it would not accept. */
+const refusedChange = (body: JsonValue, changes: CloudSyncChange[]): CloudSyncChange | undefined => {
+  const index = body && typeof body === "object" && !Array.isArray(body) ? body.index : undefined;
+  return typeof index === "number" && Number.isInteger(index) ? changes[index] : undefined;
+};
 
 const readBoundedCloudSyncJson = async (
   response: Response,
@@ -609,6 +625,37 @@ export class CloudSyncService {
   }
 
   /** Ensure one local item reaches the API before a dependent archive upload. */
+  /**
+   * The server acknowledges an item past the plan's limit and it leaves the queue,
+   * so nothing would send it again after an upgrade or after freeing up room.
+   */
+  async requeueLimitedItems(): Promise<number> {
+    await requireLegacyCloud();
+    const credentials = await (this.options.getCredentials ?? getCloudAuthCredentials)();
+    if (!credentials.token) return 0;
+    const limited = await readCloudLimitedItems(credentials.userId);
+    if (limited.size === 0) return 0;
+    const room = await (this.options.getCloudRoom ?? planRoom)();
+    if (room <= 0) return 0;
+    const resolveCollection = await this.getCollectionResolver();
+    const found = await resolveCollection("items").findByIds([...limited]).exec();
+    const queuedAt = Date.now();
+    const refs = [...limited].flatMap((id): CloudSyncQueueRef[] => {
+      const document = found.get(id);
+      if (!document) return [];
+      const row = document.toMutableJSON();
+      return [{
+        collection: "items",
+        id,
+        updatedAt: clampTimestamp(row.updatedAt, queuedAt),
+        deletedAt: clampTimestamp(row.deletedAt, 0),
+        queuedAt,
+      }];
+    }).slice(0, room);
+    if (refs.length > 0) await this.enqueueRefs(refs);
+    return refs.length;
+  }
+
   async pushItem(itemIdRaw: string): Promise<CloudSyncPushItemResult> {
     await requireLegacyCloud();
     const itemId = itemIdRaw.trim();
@@ -632,9 +679,14 @@ export class CloudSyncService {
       maxBatches: 1,
       priorityRefs: [{ collection: "items", id: itemId }],
     });
+    if (push.refusedRefs?.some((ref) => ref.collection === "items" && ref.id === itemId)) {
+      return { ready: false, reason: "refused-by-server", push };
+    }
     const pending = (await readQueue()).some((ref) => ref.collection === "items" && ref.id === itemId);
-    return pending
-      ? { ready: false, reason: "still-queued", push }
+    if (pending) return { ready: false, reason: "still-queued", push };
+    const credentials = await (this.options.getCredentials ?? getCloudAuthCredentials)();
+    return (await readCloudLimitedItems(credentials.userId)).has(itemId)
+      ? { ready: false, reason: "cloud-item-limit", push }
       : { ready: true, push };
   }
 
@@ -706,6 +758,7 @@ export class CloudSyncService {
     let skipped = 0;
     let conflicts = 0;
     let batches = 0;
+    const refusedRefs: CloudSyncEntityRef[] = [];
 
     const cancelled = (): CloudSyncDrainResult => ({
       pushed,
@@ -755,6 +808,8 @@ export class CloudSyncService {
         }, isCurrent);
         if (response.ok) {
           responseBody = await readBoundedCloudSyncJson(response, requestController.signal);
+        } else if (response.status === 400) {
+          responseBody = await readBoundedCloudSyncJson(response, requestController.signal).catch(() => null);
         } else {
           await response.body?.cancel().catch(() => {});
         }
@@ -780,6 +835,18 @@ export class CloudSyncService {
       if (!isCurrent()) return cancelled();
 
       if (!response.ok) {
+        // The server takes a batch whole, so one record it refuses would otherwise
+        // stop every other record in the library from ever leaving the device.
+        const refused = response.status === 400 ? refusedChange(responseBody, changes) : undefined;
+        if (refused) {
+          refusedRefs.push({ collection: refused.collection, id: refused.id });
+          queue = await removeQueueRefs(
+            refs.filter((ref) => ref.collection === refused.collection && ref.id === refused.id),
+            isCurrent,
+          );
+          if (!isCurrent()) return cancelled();
+          continue;
+        }
         if (response.status === 401 || response.status === 403) await credentials.reject?.();
         return {
           pushed,
@@ -830,6 +897,20 @@ export class CloudSyncService {
       });
       queue = await removeQueueRefs(acknowledgedRefs, isCurrent);
       if (!isCurrent()) return cancelled();
+    }
+
+    if (refusedRefs.length > 0) {
+      return {
+        pushed,
+        skipped,
+        conflicts,
+        batches,
+        queued: initialQueued,
+        remaining: queue.length,
+        reason: "unresolved",
+        error: `The server refused ${refusedRefs.length} record${refusedRefs.length === 1 ? "" : "s"}. Everything else was uploaded.`,
+        refusedRefs,
+      };
     }
 
     // A queued ref whose local document cannot be read is dropped from the queue

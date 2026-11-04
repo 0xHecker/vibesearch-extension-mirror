@@ -31,7 +31,7 @@ mock.module("@src/services/connectors/registry", () => ({
   setupConnectorScheduler: async () => { alarms.set("connector-sync", {}); },
 }));
 mock.module("@src/services/large-payload-staging", () => ({ cleanupStagedPayloads: noop }));
-mock.module("@src/workers/background/archive-orchestrator", () => ({ ARCHIVE_OUTBOX_RETRY_ALARM_NAME: "archive-retry", cleanupArchiveData: noop, reconcileArchivedItemsWithDatabase: noop, triggerArchiveOutboxDrain: noop }));
+mock.module("@src/workers/background/archive-orchestrator", () => ({ ARCHIVE_OUTBOX_RETRY_ALARM_NAME: "archive-retry", claimAnonymousArchives: noop, cleanupArchiveData: noop, queueMissingCloudArchives: noop, reconcileArchivedItemsWithDatabase: noop, triggerArchiveOutboxDrain: noop }));
 mock.module("@src/services/archive-outbox", () => ({ ARCHIVE_OUTBOX_ALARM_NAME: "archive-outbox-alarm" }));
 mock.module("@src/workers/background/cloud-sync-orchestrator", () => ({ CLOUD_SYNC_CONTINUATION_ALARM_NAME: "cloud-continuation", triggerCloudSync: noop }));
 mock.module("@src/workers/background/context-menus", () => ({ scheduleContextMenuRefresh: () => {} }));

@@ -19,6 +19,8 @@ import {
   ARCHIVE_OUTBOX_RETRY_ALARM_NAME,
   cleanupArchiveData,
   reconcileArchivedItemsWithDatabase,
+  claimAnonymousArchives,
+  queueMissingCloudArchives,
   triggerArchiveOutboxDrain,
 } from "@src/workers/background/archive-orchestrator";
 import { ARCHIVE_OUTBOX_ALARM_NAME } from "@src/services/archive-outbox";
@@ -96,6 +98,8 @@ export const registerBackgroundLifecycle = (
       await cleanupArchiveData();
       await reconcileOrphanedOpfsMedia();
       await reconcileArchivedItemsWithDatabase();
+      await claimAnonymousArchives();
+      await queueMissingCloudArchives();
       await triggerArchiveOutboxDrain();
       dependencies.requestBrowserBookmarkResync();
     })().catch(() => {});
@@ -141,6 +145,7 @@ export const registerBackgroundLifecycle = (
         alarm.name === ARCHIVE_OUTBOX_RETRY_ALARM_NAME
       ) {
         await reconcileArchivedItemsWithDatabase();
+        await queueMissingCloudArchives();
         await triggerArchiveOutboxDrain();
       } else if (
         alarm.name === CONNECTOR_SYNC_ALARM ||

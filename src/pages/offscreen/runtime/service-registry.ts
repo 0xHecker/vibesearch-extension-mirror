@@ -105,6 +105,9 @@ function createCloudControllers() {
       const { itemId } = pushItemSchema.parse(payloadOrEmpty(payload));
       return cloudSyncService.pushItem(itemId);
     },
+    async requeueLimitedItems() {
+      return cloudSyncService.requeueLimitedItems();
+    },
     async syncAll(payload: Parameters<typeof cloudSyncService.syncAll>[0]) {
       return cloudSyncService.syncAll(payload);
     },
@@ -135,9 +138,9 @@ function createCloudControllers() {
     async connect() {
       const status = await cloudAuthService.connect();
       if (status.connected) {
-        // A failed anonymous-archive claim retries during the next sync.
+        // The library and its snapshots go up without waiting for a manual sync.
         void chrome.runtime
-          .sendMessage({ target: "background", type: "ARCHIVE_CLAIM_ANON" })
+          .sendMessage({ target: "background", type: "CLOUD_ACCOUNT_CONNECTED" })
           .catch(() => undefined);
       }
       return status;
@@ -196,6 +199,7 @@ export function registerOffscreenServices(
       "status",
       "drain",
       "pushItem",
+      "requeueLimitedItems",
       "syncAll",
       "pull",
       "pullPreference",
