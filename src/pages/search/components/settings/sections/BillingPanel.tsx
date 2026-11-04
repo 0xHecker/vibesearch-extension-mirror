@@ -22,6 +22,7 @@ const callBilling = async <T,>(
 };
 
 const number = (value: number) => value.toLocaleString();
+const priced = (label: string, price: string | null | undefined) => (price ? `${label} · ${price}` : label);
 const date = (value: number | null | undefined) =>
   value ? new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 
@@ -155,11 +156,11 @@ export function BillingPanel() {
           <>
             <Button type="button" variant="outline" size="sm" onClick={() => void openCheckout("pro-monthly")} disabled={busy !== null}>
               {busy === "checkout:pro-monthly" && <Loader2 className="size-4 animate-spin" />}
-              Pro monthly
+              {priced("Pro monthly", summary.prices?.["pro-monthly"])}
             </Button>
             <Button type="button" variant="outline" size="sm" onClick={() => void openCheckout("pro-yearly")} disabled={busy !== null}>
               {busy === "checkout:pro-yearly" && <Loader2 className="size-4 animate-spin" />}
-              Pro yearly
+              {priced("Pro yearly", summary.prices?.["pro-yearly"])}
             </Button>
           </>
         )}
@@ -176,7 +177,7 @@ export function BillingPanel() {
       >
         <Button type="button" variant="outline" size="sm" onClick={() => void openCheckout("credits")} disabled={busy !== null}>
           {busy === "checkout:credits" && <Loader2 className="size-4 animate-spin" />}
-          Buy {number(summary.creditsPerPack)} credits
+          {priced(`Buy ${number(summary.creditsPerPack)} credits`, summary.prices?.credits)}
         </Button>
       </SettingRow>
 

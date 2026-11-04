@@ -39,6 +39,12 @@ export const billingSummarySchema = z.object({
     overnightCredits: z.number().optional(),
   }).passthrough(),
   creditsPerPack: z.number(),
+  // Optional so an older server still parses.
+  prices: z.object({
+    "pro-monthly": z.string().nullable(),
+    "pro-yearly": z.string().nullable(),
+    credits: z.string().nullable(),
+  }).optional(),
 }).passthrough();
 export type BillingSummary = z.infer<typeof billingSummarySchema>;
 

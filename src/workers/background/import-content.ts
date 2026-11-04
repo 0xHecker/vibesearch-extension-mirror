@@ -9,7 +9,6 @@ import {
   contextText,
   createTitle,
   extractContentFromPage,
-  screenshotText,
   suggestedTags,
   uploadRemoteMediaIfPresent,
 } from "@src/workers/background/import-context";
@@ -681,7 +680,7 @@ export const prepareImportContent = async (
       itemId,
       primaryUrl,
       title: createTitle(context, target.mode, primaryUrl),
-      textContent: screenshotText(context),
+      textContent: "",
       source,
       iconUrl: context.tabFavIconUrl || undefined,
       media: screenshot.media,
@@ -810,7 +809,7 @@ export const prepareImportContent = async (
   const title =
     extracted?.title || createTitle(context, target.mode, primaryUrl);
   const textContent =
-    extracted?.description || contextText(context, target.mode);
+    extracted?.description || contextText(context);
   const shouldFetchMetadata = isMetadataFetchablePageUrl(primaryUrl);
 
   return {
@@ -858,7 +857,7 @@ export const toItemPayload = (params: {
   url: params.primaryUrl,
   title:
     params.title || createTitle(params.context, params.mode, params.primaryUrl),
-  textContent: params.textContent ?? contextText(params.context, params.mode),
+  textContent: params.textContent ?? contextText(params.context),
   source: params.source || inferSource(params.primaryUrl),
   iconUrl: params.iconUrl,
   displayImageUrl: params.displayImageUrl,

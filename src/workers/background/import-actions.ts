@@ -23,7 +23,6 @@ import {
 } from "@src/workers/background/import-content";
 import {
   createTitle,
-  screenshotText,
 } from "@src/workers/background/import-context";
 import {
   ImportCancelledError,
@@ -525,7 +524,7 @@ const runScreenshotActionImpl = async (
       target.extractIntent ? "extract" : "shot",
       primaryUrl,
     ),
-    textContent: screenshotText(context),
+    textContent: "",
     source,
     iconUrl: context.tabFavIconUrl || undefined,
     media: screenshotMedia.media,

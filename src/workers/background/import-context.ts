@@ -182,28 +182,8 @@ export const createTitle = (
   if (context.tabTitle) return trimText(context.tabTitle);
   return trimText(fallbackUrl);
 };
-export const contextText = (context: ImportClickContext, mode: ImportMode) => {
-  const lines: string[] = [];
-  if (context.selectionText) lines.push(context.selectionText, "");
-  lines.push(
-    `Imported via: ${mode === "shot" ? "page-screenshot" : mode === "extract" ? "image-ocr" : "context-menu"}`,
-  );
-  lines.push(`Imported at: ${new Date(context.capturedAt).toISOString()}`);
-  if (context.tabTitle) lines.push(`Tab: ${context.tabTitle}`);
-  if (context.pageUrl) lines.push(`Page: ${context.pageUrl}`);
-  if (context.frameUrl && context.frameUrl !== context.pageUrl)
-    lines.push(`Frame: ${context.frameUrl}`);
-  if (context.linkUrl) lines.push(`Link: ${context.linkUrl}`);
-  if (context.mediaUrl) lines.push(`Media source: ${context.mediaUrl}`);
-  return lines.join("\n");
-};
-export const screenshotText = (context: ImportClickContext) => {
-  const lines: string[] = [];
-  lines.push("Imported via: page-screenshot");
-  lines.push(`Imported at: ${new Date(context.capturedAt).toISOString()}`);
-  if (context.tabTitle) lines.push(`Tab: ${context.tabTitle}`);
-  return lines.join("\n");
-};
+/** An item's text is shown to its owner and searched, so it holds only what they chose to save. */
+export const contextText = (context: ImportClickContext) => context.selectionText || "";
 export const suggestedTags = (
   context: ImportClickContext,
   source: ItemDocType["source"],
