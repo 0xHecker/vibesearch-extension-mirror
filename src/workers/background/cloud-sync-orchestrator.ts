@@ -4,6 +4,10 @@ import {
   shouldScheduleCloudSyncContinuation,
 } from "@src/services/cloud-sync-continuation";
 import type { CloudSyncPullResult } from "@src/services/cloud-sync";
+import {
+  cloudSyncDrainOutcome,
+  trackCloudSync,
+} from "@src/workers/background/cloud-sync-activity";
 import { isOnline } from "@src/workers/background/network-state";
 import { sendForwardedToOffscreen } from "@src/workers/background/runtime";
 
@@ -74,13 +78,17 @@ export const triggerCloudSync = (): Promise<void> => {
       await requeueLimitedItemsWhenDue().catch((error) => {
         console.warn("[cloudSync] plan room check skipped", error);
       });
-      const rawResult = await sendForwardedToOffscreen<unknown>({
-        service: "cloudSync",
-        type: "drain",
-        payload: { maxBatches: 10 },
-      });
-
-      const pulled = await pullCloudChanges();
+      const { rawResult, pulled } = await trackCloudSync(
+        async () => {
+          const rawResult = await sendForwardedToOffscreen<unknown>({
+            service: "cloudSync",
+            type: "drain",
+            payload: { maxBatches: 10 },
+          });
+          return { rawResult, pulled: await pullCloudChanges() };
+        },
+        ({ rawResult }) => cloudSyncDrainOutcome(rawResult),
+      );
       if (
         shouldScheduleCloudSyncContinuation(rawResult) ||
         pulled?.hasMore === true ||

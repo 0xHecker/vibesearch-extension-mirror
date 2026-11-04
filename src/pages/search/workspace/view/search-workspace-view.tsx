@@ -7,6 +7,8 @@ import SidePanel from "@src/components/ui/SidePanel";
 import { Button } from "@src/components/ui/button";
 import { cn } from "@src/lib/utils";
 import { SearchControlsBar } from "@src/pages/search/components/SearchControls";
+import { CloudSyncChip } from "@src/components/cloud-sync/CloudSyncChip";
+import { NothingSavedYet } from "@src/components/cloud-sync/NothingSavedYet";
 import { SearchProcessStatus } from "@src/pages/search/components/SearchProcessStatus";
 import { SearchQueryBar } from "@src/pages/search/components/SearchQueryBar";
 import { SearchResults } from "@src/pages/search/components/SearchResults";
@@ -48,6 +50,7 @@ type QueryContextView = {
   debugAvailable: boolean;
   debugEnabled: boolean;
   onToggleDebug: () => void;
+  onOpenAccount: () => void;
 };
 
 type QueryView = {
@@ -85,6 +88,8 @@ type ResultContentView = {
   showEmptyState: boolean;
   queryHasText: boolean;
   onClearQuery: () => void;
+  onOpenAccount: () => void;
+  onImportBookmarks: () => void;
   hasActiveQuery: boolean;
   searchResults: Omit<ComponentProps<typeof SearchResults>, "onCopy">;
   tabGroups: Omit<
@@ -256,7 +261,10 @@ function SearchHeader({ bar, context, processStatus, controls }: QueryView) {
               </Button>
             )}
           </div>
-          <SearchProcessStatus {...processStatus} />
+          <div className="flex items-center gap-2">
+            <CloudSyncChip onOpen={context.onOpenAccount} />
+            <SearchProcessStatus {...processStatus} />
+          </div>
         </div>
         <div className="mt-2.5">
           <SearchControlsBar {...controls} />
@@ -392,6 +400,8 @@ function ResultContent({
   showEmptyState,
   queryHasText,
   onClearQuery,
+  onOpenAccount,
+  onImportBookmarks,
   hasActiveQuery,
   searchResults,
   tabGroups,
@@ -403,7 +413,12 @@ function ResultContent({
 }: ResultContentView) {
   return (
     <>
-      {showEmptyState ? (
+      {showEmptyState && !queryHasText ? (
+        <NothingSavedYet
+          onOpenAccount={onOpenAccount}
+          onImportBookmarks={onImportBookmarks}
+        />
+      ) : showEmptyState ? (
         <EmptySearchState
           queryHasText={queryHasText}
           onClearQuery={onClearQuery}

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Command, Database, History, MessageSquare, Plug, Search as SearchIcon, Share2, SlidersHorizontal, Star, Tag, X } from "lucide-react";
+import { CircleUser, Command, Database, History, MessageSquare, Plug, Search as SearchIcon, Share2, SlidersHorizontal, Star, Tag, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
   Dialog,
@@ -9,6 +9,7 @@ import {
 } from "@src/components/ui/dialog";
 import { cn } from "@src/lib/utils";
 import { DataSection } from "./sections/DataSection";
+import { AccountSection } from "./sections/AccountSection";
 import { TokensSection } from "./sections/TokensSection";
 import { SharedTabsSection } from "./sections/SharedTabsSection";
 import { SearchHistorySection } from "./sections/SearchHistorySection";
@@ -20,6 +21,7 @@ import { FeedbackSection } from "./sections/FeedbackSection";
 import { AUTHOR_GITHUB_URL, AUTHOR_NAME, REPO_URL } from "./links";
 
 export type SettingsSectionId =
+  | "account"
   | "data"
   | "tokens"
   | "shared"
@@ -38,8 +40,9 @@ type SectionDef = {
 };
 
 const SECTIONS: SectionDef[] = [
+  { id: "account", label: "Account & sync", icon: CircleUser, keywords: "account login log in sign in sign out google cloud sync backup back up web app progress plan credits billing upgrade pro subscription other devices" },
   { id: "data", label: "Data", icon: Database, keywords: "import export backup restore bookmarks github stars google drive json delete" },
-  { id: "tokens", label: "Connectors", icon: Plug, keywords: "data connectors github token personal access google connect api credentials" },
+  { id: "tokens", label: "Connectors", icon: Plug, keywords: "connectors import github token personal access stars google drive notion x twitter reddit instagram bookmarks saved posts" },
   { id: "shared", label: "Shared tabs", icon: Share2, keywords: "share revoke link snapshot public owner rotate views" },
   { id: "tags", label: "Tags", icon: Tag, keywords: "tags color favorite rename delete count organize" },
   { id: "search", label: "Search", icon: SearchIcon, keywords: "search mode scope default hybrid keyword semantic vector fuzzy everywhere global collection folder results" },
@@ -65,7 +68,7 @@ export interface SettingsModalProps {
 export function SettingsModal({
   open,
   onOpenChange,
-  initialSection = "data",
+  initialSection = "account",
   onImportBrowserBookmarks,
   onImportGitHubStars,
   onImportSharedLink,
@@ -128,7 +131,7 @@ export function SettingsModal({
       >
         <DialogTitle className="sr-only">Settings</DialogTitle>
         <DialogDescription className="sr-only">
-          Manage data, connectors, shared tabs, tags, search history, shortcuts, and feedback.
+          Manage your account and sync, data, connectors, shared tabs, tags, search history, shortcuts, and feedback.
         </DialogDescription>
 
         <div className="flex h-[78vh] max-h-[640px] min-h-[460px]">
@@ -215,6 +218,7 @@ export function SettingsModal({
               <X className="size-4" />
             </button>
             <div className="min-h-0 flex-1 overflow-y-auto scrollbar-subtle px-6 py-5">
+              {active === "account" && <AccountSection />}
               {active === "data" && (
                 <DataSection
                   onImportBrowserBookmarks={() => runAndClose(onImportBrowserBookmarks)}

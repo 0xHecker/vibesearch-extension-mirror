@@ -37,7 +37,7 @@ export function FeedbackSection() {
     <div>
       <SectionHeading
         title="Feedback"
-        description="VibeSearch is free and open source. Issues, ideas, and stars are all hugely appreciated."
+        description="Vibesearch is free and open source. Issues, ideas, and stars are all hugely appreciated."
       />
 
       {/* Author card */}
@@ -64,14 +64,14 @@ export function FeedbackSection() {
         )}
         <div className="min-w-0 flex-1">
           <div className="text-[14px] font-semibold text-foreground-neutral">{AUTHOR_NAME}</div>
-          <div className="text-[13px] text-foreground-secondary">Creator of VibeSearch · @{AUTHOR_HANDLE}</div>
+          <div className="text-[13px] text-foreground-secondary">Creator of Vibesearch · @{AUTHOR_HANDLE}</div>
         </div>
         <ExternalLink className="size-4 shrink-0 text-foreground-tertiary" />
       </a>
 
       <SettingGroup label="Support the project">
         <SettingRow
-          title="Star VibeSearch on GitHub"
+          title="Star Vibesearch on GitHub"
           description="A star helps more people discover the project. It means a lot."
         >
           <ExternalAction href={REPO_URL}>

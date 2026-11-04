@@ -101,7 +101,7 @@ export function MiscSection() {
 
   return (
     <div>
-      <SectionHeading title="Misc" description="Small preferences that tune how VibeSearch behaves." />
+      <SectionHeading title="Misc" description="Small preferences that tune how Vibesearch behaves." />
 
       <SettingGroup>
         <SettingRow
@@ -147,7 +147,7 @@ export function MiscSection() {
 
         <SettingRow
           title="Close tabs after saving"
-          description="Close browser tabs automatically after Save tabs stores them in VibeSearch."
+          description="Close browser tabs automatically after Save tabs stores them in Vibesearch."
         >
           <SettingSwitch
             checked={importSettings.closeTabsAfterSave}
@@ -158,12 +158,12 @@ export function MiscSection() {
 
         <SettingRow
           title="Open in new tab"
-          description="Open VibeSearch when you open a new browser tab. Turn off to keep your browser's default new tab."
+          description="Open Vibesearch when you open a new browser tab. Turn off to keep your browser's default new tab."
         >
           <SettingSwitch
             checked={openOnNewTab}
             onCheckedChange={handleToggleNewTab}
-            label="Open VibeSearch when opening a new tab"
+            label="Open Vibesearch when opening a new tab"
           />
         </SettingRow>
       </SettingGroup>

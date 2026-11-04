@@ -35,6 +35,7 @@ import {
   isSearchPageSender,
   isTrustedExtensionSender,
 } from "@src/workers/background/message-security";
+import { trackCloudSync } from "@src/workers/background/cloud-sync-activity";
 import { isOnline } from "@src/workers/background/network-state";
 import { reconcileOrphanedOpfsMedia } from "@src/workers/background/opfs-media-maintenance";
 import { sendProcessStatus } from "@src/workers/background/process-status";
@@ -69,7 +70,7 @@ type ArchiveCloudHandlerDependencies = {
 };
 
 /** Items, then snapshots, up to the account; then what other devices added. */
-const runFullCloudSync = async () => {
+const syncEverything = async () => {
   if (!isOnline())
     throw new Error("You’re offline. Reconnect, then try syncing again.");
   sendProcessStatus(
@@ -146,6 +147,11 @@ const runFullCloudSync = async () => {
   );
   return { ...result, archive, pull: pulled };
 };
+
+const runFullCloudSync = () =>
+  trackCloudSync(syncEverything, (result) => ({
+    refused: result.push.refusedRefs?.length ?? 0,
+  }));
 
 export const handleArchiveCloudMessage = (
   input: ArchiveCloudMessageInput,

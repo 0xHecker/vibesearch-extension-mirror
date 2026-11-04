@@ -1,4 +1,8 @@
 import { legacyCloudEnabled } from "@src/services/extension-policy";
+import {
+  archiveDrainOutcome,
+  trackCloudSync,
+} from "@src/workers/background/cloud-sync-activity";
 import { getArchiveCache } from "@src/services/archive-cache";
 import { getArchiveCloudConnection } from "@src/services/cloud-connection";
 import { ArchiveCaptureSessionManager } from "@src/services/archive-capture-session";
@@ -189,7 +193,10 @@ export async function triggerArchiveOutboxDrain(): Promise<
   if (writesSuspended || globalThis.navigator?.onLine === false)
     return undefined;
   try {
-    const result = await archiveOutbox.drain(ARCHIVE_OUTBOX_DRAIN_LIMIT);
+    const result = await trackCloudSync(
+      () => archiveOutbox.drain(ARCHIVE_OUTBOX_DRAIN_LIMIT),
+      archiveDrainOutcome,
+    );
     const escalated = await escalateTerminalArchivesToSessionCapture();
     const jobs = await archiveOutbox.list();
     for (const job of jobs

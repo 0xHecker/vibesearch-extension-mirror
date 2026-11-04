@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Check, TriangleAlert } from "lucide-react";
 import { cn } from "@src/lib/utils";
 
 /**
@@ -87,6 +88,28 @@ export function SettingRow({
       </Label>
       {children != null && <div className="flex shrink-0 items-center gap-2">{children}</div>}
     </div>
+  );
+}
+
+const BADGE_TONES = {
+  positive: "bg-background-positive-faded text-foreground-positive",
+  warning: "bg-background-warning text-foreground-warning",
+  neutral: "bg-background-page-secondary text-foreground-tertiary",
+} as const;
+
+/** Whether a connection is live, in the same place on every row. */
+export function StatusBadge({
+  tone,
+  children,
+}: {
+  tone: keyof typeof BADGE_TONES;
+  children: React.ReactNode;
+}) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium", BADGE_TONES[tone])}>
+      {tone === "positive" ? <Check className="size-3" /> : tone === "warning" ? <TriangleAlert className="size-3" /> : <span className="size-1.5 rounded-full bg-current opacity-70" />}
+      {children}
+    </span>
   );
 }
 

@@ -27,3 +27,6 @@ export const resolveVibeSearchApiBase = (configured: string): string => {
     ? DEFAULT_VIBESEARCH_API_BASE
     : base;
 };
+
+/** The web app, which is served from the same place as hosted sign-in. */
+export const webLibraryUrl = (): string => `${new URL(DEFAULT_VIBESEARCH_AUTH_URL).origin}/`;

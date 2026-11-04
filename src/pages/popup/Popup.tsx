@@ -1,4 +1,5 @@
 import * as React from "react";
+import { CloudSyncLine } from "@src/components/cloud-sync/CloudSyncLine";
 import LocalSavePanel from "@src/pages/local/LocalSavePanel";
 import { readExtensionPolicy, type ExtensionPolicy } from "@src/services/extension-policy";
 import { LOCAL_LIBRARY_PATH } from "@src/services/local-companion-protocol";
@@ -997,7 +998,7 @@ const SaveTabsPopup = () => {
             <Bookmark size={15} />
           </div>
           <span className="font-sans-bold text-sm tracking-[-0.01em] text-foreground-neutral">
-            Vibe Search
+            Vibesearch
           </span>
         </div>
         <button
@@ -1009,6 +1010,8 @@ const SaveTabsPopup = () => {
           <ArrowRight size={13} />
         </button>
       </div>
+
+      <CloudSyncLine />
 
       <div className="rounded-2xl border border-border-neutral-faded bg-background-neutral p-4 shadow-[0_10px_40px_-14px_rgba(0,0,0,0.2)]">
         <h1 className="font-sans-bold text-lg tracking-[-0.01em] text-foreground-neutral">
@@ -1158,10 +1161,10 @@ const Popup = () => {
   const draftId = params.get("draftId");
 
   if (!policy) {
-    return <div className="w-[340px] bg-background-page p-4 text-sm text-foreground-secondary" role="status">Opening VibeSearch...</div>;
+    return <div className="w-[340px] bg-background-page p-4 text-sm text-foreground-secondary" role="status">Opening Vibesearch...</div>;
   }
   if (policy.mode === "local-only") {
-    return <div className="w-[340px] bg-background-page p-4"><h1 className="mb-3 text-lg font-semibold text-foreground-neutral">VibeSearch</h1><LocalSavePanel /><p className="text-xs text-foreground-secondary">Local-only mode is selected. Your browser library and account are preserved. You can switch back in the local library.</p><button type="button" className="mt-3 text-sm underline" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL(LOCAL_LIBRARY_PATH) })}>Search and manage local saves</button></div>;
+    return <div className="w-[340px] bg-background-page p-4"><h1 className="mb-3 text-lg font-semibold text-foreground-neutral">Vibesearch</h1><LocalSavePanel /><p className="text-xs text-foreground-secondary">Local-only mode is selected. Your browser library and account are preserved. You can switch back in the local library.</p><button type="button" className="mt-3 text-sm underline" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL(LOCAL_LIBRARY_PATH) })}>Search and manage local saves</button></div>;
   }
   if (mode === "import") {
     return <ImportEditor requestedDraftId={draftId} />;

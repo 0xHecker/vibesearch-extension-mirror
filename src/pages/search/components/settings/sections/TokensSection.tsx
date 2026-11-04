@@ -1,30 +1,17 @@
 import * as React from "react";
-import { Check, Cloud, KeyRound, Loader2, Plug, RefreshCw, TriangleAlert, Unplug } from "lucide-react";
-import { invalidateItemCloudSyncState } from "@components/TabGroups/use-item-cloud-sync-state";
+import { KeyRound, Loader2, Plug, Unplug } from "lucide-react";
 import { Button } from "@src/components/ui/button";
 import { Input } from "@src/components/ui/input";
 import { showErrorToast, showSuccessToast } from "@src/utils/toast-feedback";
-import { SectionHeading, SettingGroup, SettingRow, SettingSwitch } from "../SettingsPrimitives";
+import { SectionHeading, SettingGroup, SettingRow, StatusBadge } from "../SettingsPrimitives";
 import { GitHubIcon, GoogleIcon, NotionIcon } from "../BrandIcons";
-import { SocialConnectors } from "./SocialConnectors";
-import { BillingPanel } from "./BillingPanel";
-import type { CloudAuthStatus } from "@src/services/cloud-auth";
-import type { CloudSyncAllResult } from "@src/services/cloud-sync";
+import { ConnectorIcon, SocialConnectors } from "./SocialConnectors";
 import type { NotionConnectionStatus } from "@src/services/notion-auth";
 
 /** chrome.storage.local key for the persisted GitHub personal access token. */
 export const GITHUB_TOKEN_STORAGE_KEY = "vibesearch:githubToken";
 
 type RuntimeResponse<T> = { success?: boolean; payload?: T; error?: string };
-
-type ManualCloudSyncResult = CloudSyncAllResult & {
-  archive: {
-    attempted: number;
-    uploaded: number;
-    remaining: number;
-    reason?: string;
-  };
-};
 
 type GoogleConnection = { connected: true; accountId: string };
 
@@ -42,80 +29,10 @@ const callNotionAuth = async (
   return response.payload || { connected: false };
 };
 
-const callCloudAuth = async <T,>(type: "status" | "connect" | "disconnect", payload?: unknown): Promise<T> => {
-  const response = await chrome.runtime.sendMessage({
-    service: "cloudAuth",
-    type,
-    target: "offscreen",
-    payload,
-  }) as RuntimeResponse<T>;
-  if (!response?.success) throw new Error(response?.error || `Cloud account ${type} failed.`);
-  return response.payload as T;
-};
-
-/** Read, or set then read, whether this device accepts incoming rows. */
-const callCloudAuthPullPreference = async (enabled?: boolean): Promise<boolean> => {
-  const response = await chrome.runtime.sendMessage({
-    service: "cloudSync",
-    type: "pullPreference",
-    target: "offscreen",
-    payload: enabled === undefined ? {} : { enabled },
-  }) as RuntimeResponse<{ enabled?: boolean }>;
-  if (!response?.success) throw new Error(response?.error || "Could not read that setting.");
-  return response.payload?.enabled === true;
-};
-
 const maskToken = (token: string) => {
   const trimmed = token.trim();
   if (trimmed.length <= 8) return "•".repeat(Math.max(trimmed.length, 4));
   return `${trimmed.slice(0, 4)}${"•".repeat(6)}${trimmed.slice(-4)}`;
-};
-
-/**
- * The four states this row can actually be in. Derived from one status object so
- * the badge, the description, and the buttons can never disagree with each other
- * — the bug that let a dead session keep showing "Connected".
- */
-type CloudRowState = "checking" | "disconnected" | "connected" | "expired";
-
-const cloudRowState = (status: CloudAuthStatus | null): CloudRowState => {
-  if (status === null) return "checking";
-  if (status.connected) return "connected";
-  return status.needsReconnect ? "expired" : "disconnected";
-};
-
-const cloudRowDescription = (state: CloudRowState, email: string | null): string => {
-  switch (state) {
-    case "checking":
-      return "Checking your cloud connection…";
-    case "connected":
-      return email
-        ? `Signed in as ${email}. Saves here back up one-way to your web and mobile library; edits there never overwrite this device.`
-        : "Saves here back up one-way to your web and mobile library; edits there never overwrite this device.";
-    case "expired":
-      return email
-        ? `Your session for ${email} ended, so backups are paused. Everything you save still works on this device — reconnect to resume uploading.`
-        : "Your session ended, so backups are paused. Everything you save still works on this device — reconnect to resume uploading.";
-    case "disconnected":
-      return "Log in with Google to back up this library to the web app and your other devices. Nothing on this device is overwritten.";
-  }
-};
-
-/** Uses the browser's own connectivity, so "Sync now" cannot promise the impossible. */
-const useOnline = (): boolean => {
-  const [online, setOnline] = React.useState(
-    () => typeof navigator === "undefined" || navigator.onLine !== false,
-  );
-  React.useEffect(() => {
-    const update = () => setOnline(navigator.onLine !== false);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
-  return online;
 };
 
 export function TokensSection() {
@@ -130,59 +47,6 @@ export function TokensSection() {
   const [googleBusy, setGoogleBusy] = React.useState(false);
   const [notionState, setNotionState] = React.useState<NotionConnectionStatus | null>(null);
   const [notionBusy, setNotionBusy] = React.useState(false);
-  const [cloudState, setCloudState] = React.useState<CloudAuthStatus | null>(null);
-  const [cloudBusy, setCloudBusy] = React.useState(false);
-  const [cloudSyncBusy, setCloudSyncBusy] = React.useState(false);
-  const cloudRow = cloudRowState(cloudState);
-  const online = useOnline();
-  const [pullEnabled, setPullEnabled] = React.useState<boolean | null>(null);
-
-  React.useEffect(() => {
-    let active = true;
-    void callCloudAuthPullPreference()
-      .then((enabled) => active && setPullEnabled(enabled))
-      .catch(() => active && setPullEnabled(false));
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const toggleIncomingSync = async (next: boolean) => {
-    setPullEnabled(next);
-    try {
-      const enabled = await callCloudAuthPullPreference(next);
-      setPullEnabled(enabled);
-      if (enabled) {
-        showSuccessToast("This device will now bring in items added on your other devices.");
-        void chrome.runtime.sendMessage({ target: "background", type: "CLOUD_SYNC_QUEUED" });
-      } else {
-        showSuccessToast("This device will only send saves out. Nothing will be brought in.");
-      }
-    } catch (cause) {
-      setPullEnabled(!next);
-      showErrorToast(cause instanceof Error ? cause.message : "Could not change that setting.");
-    }
-  };
-
-  // A drain in the background worker can discover that the session died, so the
-  // badge follows the stored auth state instead of only the last poll.
-  React.useEffect(() => {
-    const onChanged = (
-      changes: Record<string, chrome.storage.StorageChange>,
-      areaName: string,
-    ) => {
-      if (areaName !== "local") return;
-      const authChanged = Object.keys(changes).some((key) => key.startsWith("vibesearch:cloudAuth") ||
-        key === "vibesearch:firebaseIdToken");
-      if (!authChanged) return;
-      void callCloudAuth<CloudAuthStatus>("status")
-        .then(setCloudState)
-        .catch(() => undefined);
-    };
-    chrome.storage.onChanged.addListener(onChanged);
-    return () => chrome.storage.onChanged.removeListener(onChanged);
-  }, []);
-
   // Load persisted GitHub token + probe Google connection (non-interactive).
   React.useEffect(() => {
     let active = true;
@@ -198,15 +62,6 @@ export function TokensSection() {
     void callNotionAuth("NOTION_AUTH_STATUS")
       .then((status) => active && setNotionState(status))
       .catch(() => active && setNotionState({ connected: false }));
-    void callCloudAuth<CloudAuthStatus>("status", { refresh: true })
-      .then((status) => active && setCloudState(status))
-      .catch(() => active && setCloudState({
-        connected: false,
-        optedIn: false,
-        needsReconnect: false,
-        expiresAt: 0,
-        user: null,
-      }));
     return () => {
       active = false;
     };
@@ -297,188 +152,29 @@ export function TokensSection() {
     }
   };
 
-  const connectCloud = async () => {
-    setCloudBusy(true);
-    try {
-      const status = await callCloudAuth<CloudAuthStatus>("connect");
-      setCloudState(status);
-      showSuccessToast(
-        status.user?.email
-          ? `Signed in as ${status.user.email}. Your library and snapshots are syncing now.`
-          : "Signed in. Your library and snapshots are syncing now.",
-      );
-    } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : "";
-      // The chooser being dismissed is a normal outcome, not a failure.
-      showErrorToast(
-        /cancel|popup|closed|user-cancelled/i.test(detail)
-          ? "Sign-in was cancelled. Nothing changed."
-          : detail || "Could not sign in to cloud backup.",
-      );
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
-  const disconnectCloud = async () => {
-    setCloudBusy(true);
-    try {
-      setCloudState(await callCloudAuth<CloudAuthStatus>("disconnect"));
-      showSuccessToast(
-        "Signed out of cloud backup. Your library stays on this device, and anything already backed up stays in your web library.",
-      );
-    } catch (cause) {
-      showErrorToast(cause instanceof Error ? cause.message : "Could not disconnect cloud backup.");
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
-  const syncCloudNow = async () => {
-    setCloudSyncBusy(true);
-    try {
-      const response = await chrome.runtime.sendMessage({
-        target: "background",
-        type: "CLOUD_SYNC_NOW",
-      }) as RuntimeResponse<ManualCloudSyncResult>;
-      if (!response?.success || !response.payload) {
-        throw new Error(response?.error || "Cloud sync failed.");
-      }
-
-      // Backup state changed for potentially every card.
-      invalidateItemCloudSyncState();
-      const { scanned, push, archive } = response.payload;
-      const remaining = push.remaining + archive.remaining;
-      const completed = push.pushed + archive.uploaded;
-      showSuccessToast(
-        remaining > 0
-          ? `Checked ${scanned.toLocaleString()} local records. ${remaining.toLocaleString()} uploads will continue in the background.`
-          : `Cloud sync complete. Checked ${scanned.toLocaleString()} local records and uploaded ${completed.toLocaleString()} changes.`,
-      );
-    } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : "Could not sync the cloud library.";
-      showErrorToast(
-        detail.includes("CLOUD_SYNC_AUTH_REQUIRED")
-          ? "Your Vibesearch session expired. Reconnect your cloud account and try again."
-          : detail,
-      );
-    } finally {
-      setCloudSyncBusy(false);
-    }
-  };
-
   return (
     <div>
       <SectionHeading
-        title="Data connectors"
-        description="Connect the services VibeSearch imports from and syncs with. Connection credentials stay on this device; Notion OAuth is brokered without sending your library through VibeSearch."
+        title="Connectors"
+        description="Bring saves in from other services, or keep an extra copy somewhere you own. These are separate from your Vibesearch account, and their credentials stay on this device."
       />
 
-      <SettingGroup label="Vibesearch">
+      <SettingGroup label="Bring saves in">
+        <SocialConnectors />
+
         <SettingRow
           title={
             <span className="flex items-center gap-2">
-              <Cloud className="size-4 text-foreground-accent" />
-              Cloud library
+              <ConnectorIcon><GitHubIcon className="size-4" /></ConnectorIcon>
+              GitHub stars
             </span>
           }
-          description={cloudRowDescription(cloudRow, cloudState?.user?.email ?? null)}
-        >
-          <span
-            className={
-              cloudRow === "connected"
-                ? "inline-flex items-center gap-1 rounded-full bg-background-positive-faded px-2 py-0.5 text-xs font-medium text-foreground-positive"
-                : cloudRow === "expired"
-                  ? "inline-flex items-center gap-1 rounded-full bg-background-warning px-2 py-0.5 text-xs font-medium text-foreground-warning"
-                  : "inline-flex items-center gap-1 rounded-full bg-background-page-secondary px-2 py-0.5 text-xs font-medium text-foreground-tertiary"
-            }
-          >
-            {cloudRow === "connected" ? (
-              <Check className="size-3" />
-            ) : cloudRow === "expired" ? (
-              <TriangleAlert className="size-3" />
-            ) : (
-              <span className="size-1.5 rounded-full bg-current opacity-70" />
-            )}
-            {cloudRow === "checking"
-              ? "Checking…"
-              : cloudRow === "connected"
-                ? "Connected"
-                : cloudRow === "expired"
-                  ? "Session expired"
-                  : "Not connected"}
-          </span>
-          {cloudRow === "connected" ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void syncCloudNow()}
-                disabled={cloudBusy || cloudSyncBusy || !online}
-                static={cloudSyncBusy}
-                title={online ? "Upload pending changes now" : "You're offline — reconnect to sync"}
-              >
-                {cloudSyncBusy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                {cloudSyncBusy ? "Syncing…" : online ? "Sync now" : "Offline"}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => void disconnectCloud()}
-                disabled={cloudBusy || cloudSyncBusy}
-                className="text-foreground-tertiary hover:text-foreground-danger"
-                title="Sign out of cloud backup. Uploads stop; your library stays on this device and nothing already backed up is deleted."
-              >
-                {cloudBusy ? <Loader2 className="size-4 animate-spin" /> : <Unplug className="size-4" />}
-                Disconnect
-              </Button>
-            </>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void connectCloud()}
-              disabled={cloudBusy || cloudRow === "checking" || !online}
-              static={cloudBusy}
-              title={online ? undefined : "You're offline — reconnect to log in"}
-            >
-              {cloudBusy ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
-              {cloudRow === "expired" ? "Reconnect with Google" : "Log in with Google"}
-            </Button>
-          )}
-        </SettingRow>
-
-        <SettingRow
-          title="Bring in items from my other devices"
-          description="Saving always goes one way: out of this extension to your web library. Turn this on and this device will also pull in items saved by Vibesearch on your other browsers. Items created in the web app stay there, and nothing already here is changed or removed."
-        >
-          <SettingSwitch
-            checked={pullEnabled === true}
-            onCheckedChange={(next) => void toggleIncomingSync(next)}
-            disabled={pullEnabled === null || cloudRow !== "connected"}
-            label="Bring in items added on your other devices"
-          />
-        </SettingRow>
-      </SettingGroup>
-
-      {cloudRow === "connected" && <BillingPanel />}
-
-      <SettingGroup label="GitHub">
-        <SettingRow
-          title={
-            <span className="flex items-center gap-2">
-              <GitHubIcon className="size-4" />
-              GitHub personal access token
-            </span>
-          }
-          description="Used to import your starred repositories. A token with read-only scope is enough."
+          description="Add a read-only token, then import your starred repositories from Data."
           align={editing ? "start" : "center"}
         >
           {storedToken && !editing ? (
             <>
+              <StatusBadge tone="positive">Token saved</StatusBadge>
               <code className="rounded bg-background-page-secondary px-2 py-1 font-mono text-xs text-foreground-secondary">
                 {maskToken(storedToken)}
               </code>
@@ -509,7 +205,7 @@ export function TokensSection() {
                 className="h-8 w-52 font-mono text-xs"
                 aria-label="GitHub personal access token"
               />
-              <Button type="button" size="sm" onClick={() => void saveToken()} disabled={!draftToken.trim() || savingToken} static={savingToken}>
+              <Button type="button" variant="outline" size="sm" onClick={() => void saveToken()} disabled={!draftToken.trim() || savingToken} static={savingToken}>
                 {savingToken ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
                 Save
               </Button>
@@ -523,64 +219,48 @@ export function TokensSection() {
         </SettingRow>
       </SettingGroup>
 
-      <SettingGroup label="Google">
+      <SettingGroup label="Keep an extra copy">
         <SettingRow
           title={
             <span className="flex items-center gap-2">
-              <GoogleIcon className="size-4" />
-              Google Drive backup
+              <ConnectorIcon><GoogleIcon className="size-4" /></ConnectorIcon>
+              Google Drive
             </span>
           }
-          description="Keep a private, portable VibeSearch backup in your Drive. VibeSearch can only manage backup files it creates."
+          description="Save a private backup file to your Drive, separate from signing in. Vibesearch can only manage backup files it creates."
         >
-          <span
-            className={
-              googleState === "connected"
-                ? "inline-flex items-center gap-1 rounded-full bg-background-positive-faded px-2 py-0.5 text-xs font-medium text-foreground-positive"
-                : "inline-flex items-center gap-1 rounded-full bg-background-page-secondary px-2 py-0.5 text-xs font-medium text-foreground-tertiary"
-            }
-          >
-            {googleState === "connected" ? <Check className="size-3" /> : <span className="size-1.5 rounded-full bg-foreground-tertiary" />}
+          <StatusBadge tone={googleState === "connected" ? "positive" : "neutral"}>
             {googleState === "connected" ? "Connected" : googleState === "unknown" ? "Checking…" : "Not connected"}
-          </span>
+          </StatusBadge>
           {googleState === "connected" ? (
             <Button type="button" variant="ghost" size="sm" onClick={() => void disconnectGoogle()} disabled={googleBusy} className="text-foreground-tertiary hover:text-foreground-danger">
               {googleBusy ? <Loader2 className="size-4 animate-spin" /> : <Unplug className="size-4" />}
               Disconnect
             </Button>
           ) : (
-            <Button type="button" variant="outline" size="sm" onClick={() => void connectGoogle()} disabled={googleBusy} static={googleBusy}>
+            <Button type="button" variant="outline" size="sm" onClick={() => void connectGoogle()} disabled={googleBusy || googleState === "unknown"} static={googleBusy}>
               {googleBusy ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
               Connect
             </Button>
           )}
         </SettingRow>
-      </SettingGroup>
 
-      <SettingGroup label="Notion">
         <SettingRow
           title={
             <span className="flex items-center gap-2">
-              <NotionIcon className="size-4" />
-              Notion workspace
+              <ConnectorIcon><NotionIcon className="size-4" /></ConnectorIcon>
+              Notion
             </span>
           }
           description={
             notionState?.workspaceName
-              ? `Export a readable VibeSearch catalog to ${notionState.workspaceName}. Library content goes directly to Notion.`
-              : "Export a readable VibeSearch catalog to a private page in your Notion workspace."
+              ? `Export a readable catalog of your library to ${notionState.workspaceName}. It goes straight to Notion.`
+              : "Export a readable catalog of your library to a private page in Notion. It goes straight to Notion."
           }
         >
-          <span
-            className={
-              notionState?.connected
-                ? "inline-flex items-center gap-1 rounded-full bg-background-positive-faded px-2 py-0.5 text-xs font-medium text-foreground-positive"
-                : "inline-flex items-center gap-1 rounded-full bg-background-page-secondary px-2 py-0.5 text-xs font-medium text-foreground-tertiary"
-            }
-          >
-            {notionState?.connected ? <Check className="size-3" /> : <span className="size-1.5 rounded-full bg-foreground-tertiary" />}
+          <StatusBadge tone={notionState?.connected ? "positive" : "neutral"}>
             {notionState === null ? "Checking…" : notionState.connected ? "Connected" : "Not connected"}
-          </span>
+          </StatusBadge>
           {notionState?.connected ? (
             <Button
               type="button"
@@ -608,8 +288,6 @@ export function TokensSection() {
           )}
         </SettingRow>
       </SettingGroup>
-
-      <SocialConnectors cloudConnected={cloudState?.connected === true} />
     </div>
   );
 }

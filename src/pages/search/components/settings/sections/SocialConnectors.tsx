@@ -1,9 +1,9 @@
 import * as React from "react";
-import { AtSign, Camera, Loader2, MessageCircle, Plus, RefreshCw, TriangleAlert, X } from "lucide-react";
+import { AtSign, Camera, Loader2, MessageCircle, Plug, Plus, RefreshCw, Unplug, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@src/components/ui/button";
 import { showErrorToast, showSuccessToast } from "@src/utils/toast-feedback";
-import { SettingGroup, SettingRow } from "../SettingsPrimitives";
+import { SettingRow, StatusBadge } from "../SettingsPrimitives";
 
 type Platform = "x" | "reddit" | "instagram";
 
@@ -20,9 +20,9 @@ interface ConnectorStateView {
 }
 
 const PLATFORMS: { platform: Platform; label: string; icon: LucideIcon; hint: string }[] = [
-  { platform: "x", label: "X (Twitter)", icon: AtSign, hint: "Sync your bookmarks." },
-  { platform: "reddit", label: "Reddit", icon: MessageCircle, hint: "Sync your saved posts & comments." },
-  { platform: "instagram", label: "Instagram", icon: Camera, hint: "Sync your saved posts." },
+  { platform: "x", label: "X (Twitter)", icon: AtSign, hint: "Bring in your bookmarks." },
+  { platform: "reddit", label: "Reddit", icon: MessageCircle, hint: "Bring in your saved posts and comments." },
+  { platform: "instagram", label: "Instagram", icon: Camera, hint: "Bring in your saved posts." },
 ];
 
 const bg = <T,>(type: string, payload?: Record<string, unknown>): Promise<T> =>
@@ -37,44 +37,26 @@ const relativeTime = (ts?: number): string => {
   return `${Math.floor(s / 86400)}d ago`;
 };
 
-/** A small, tasteful on/off switch (no external dep). */
-function Switch({ on, busy, disabled, onToggle, label }: { on: boolean; busy?: boolean; disabled?: boolean; onToggle: () => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      title={label}
-      disabled={busy || disabled}
-      onClick={onToggle}
-      className={[
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200",
-        on ? "bg-foreground-positive" : "bg-background-page-secondary ring-1 ring-inset ring-black/[0.08]",
-        busy || disabled ? "opacity-50" : "cursor-pointer",
-      ].join(" ")}
-    >
-      {busy ? (
-        <Loader2 className="mx-auto size-3 animate-spin text-white" />
-      ) : (
-        <span className={["inline-block size-4 rounded-full bg-white shadow-sm transition-transform duration-200", on ? "translate-x-4" : "translate-x-0.5"].join(" ")} />
-      )}
-    </button>
-  );
-}
-
-function PlatformIcon({ Icon }: { Icon: LucideIcon }) {
+/** The tile beside every connector's name, so the rows line up. */
+export function ConnectorIcon({ children }: { children: React.ReactNode }) {
   return (
     <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-background-page-secondary text-foreground-secondary">
-      <Icon className="size-4" />
+      {children}
     </span>
   );
 }
 
-export function SocialConnectors({ cloudConnected }: { cloudConnected: boolean }) {
+const syncingPlatformOf = (id: unknown): Platform | null => {
+  const match = typeof id === "string" ? /^connector-(x|reddit|instagram)-/.exec(id) : null;
+  return match ? (match[1] as Platform) : null;
+};
+
+type ProcessRow = { id?: unknown; state?: unknown; detail?: unknown };
+
+export function SocialConnectors() {
   const [connectors, setConnectors] = React.useState<ConnectorStateView[]>([]);
   const [busy, setBusy] = React.useState<string | null>(null);
-  const [syncingPlatform, setSyncingPlatform] = React.useState<Platform | null>(null);
+  const [progress, setProgress] = React.useState<Partial<Record<Platform, string>>>({});
 
   const refresh = React.useCallback(async () => {
     try {
@@ -89,14 +71,50 @@ export function SocialConnectors({ cloudConnected }: { cloudConnected: boolean }
     void refresh();
   }, [refresh]);
 
+  // The background reports each step of a sync, including one started before this opened.
+  React.useEffect(() => {
+    const apply = (row: ProcessRow) => {
+      const platform = syncingPlatformOf(row.id);
+      if (!platform) return;
+      if (row.state === "processing") {
+        const detail = typeof row.detail === "string" ? row.detail : "Syncing…";
+        setProgress((current) => ({ ...current, [platform]: detail }));
+        return;
+      }
+      setProgress((current) => {
+        const next = { ...current };
+        delete next[platform];
+        return next;
+      });
+      void refresh();
+    };
+    void bg<{ success?: boolean; payload?: ProcessRow[] }>("IMPORT_GET_PROCESS_STATUSES", { max: 20 })
+      .then((response) => {
+        if (Array.isArray(response?.payload)) {
+          response.payload.filter((row) => row.state === "processing").forEach(apply);
+        }
+      })
+      .catch(() => undefined);
+    const listener = (message: unknown) => {
+      const row = message as { type?: string; payload?: ProcessRow } | null;
+      if (row?.type === "PROCESS_STATUS" && row.payload) apply(row.payload);
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    return () => chrome.runtime.onMessage.removeListener(listener);
+  }, [refresh]);
+
   const accountsFor = (platform: Platform) => connectors.filter((c) => c.platform === platform);
 
   const runSync = async (platform: Platform, accountId: string) => {
-    setSyncingPlatform(platform);
+    setProgress((current) => ({ ...current, [platform]: "Starting…" }));
     try {
       await bg("RUN_CONNECTOR_SYNC", { source: platform, accountId });
     } finally {
-      setSyncingPlatform(null);
+      setProgress((current) => {
+        const next = { ...current };
+        delete next[platform];
+        return next;
+      });
       await refresh();
     }
   };
@@ -113,7 +131,6 @@ export function SocialConnectors({ cloudConnected }: { cloudConnected: boolean }
       const res = await bg<{ ok: boolean; state?: ConnectorStateView; error?: string }>("CONNECTOR_CONNECT", { platform });
       if (res?.ok && res.state) {
         connectedAccountId = res.state.accountId;
-        showSuccessToast(`Connected — syncing your saved items…`);
       } else {
         showErrorToast(res?.error || `Couldn't connect ${platform}.`);
       }
@@ -124,12 +141,8 @@ export function SocialConnectors({ cloudConnected }: { cloudConnected: boolean }
     if (connectedAccountId) await runSync(platform, connectedAccountId);
   };
 
-  const toggleAccount = async (c: ConnectorStateView) => {
-    if (!c.connected) {
-      await connect(c.platform);
-      return;
-    }
-    setBusy(`toggle:${c.platform}:${c.accountId}`);
+  const disconnect = async (c: ConnectorStateView) => {
+    setBusy(`disconnect:${c.platform}:${c.accountId}`);
     try {
       await bg("CONNECTOR_DISCONNECT", { platform: c.platform, accountId: c.accountId });
       await refresh();
@@ -138,74 +151,82 @@ export function SocialConnectors({ cloudConnected }: { cloudConnected: boolean }
     }
   };
 
-  const syncNow = (connector: ConnectorStateView) =>
-    void runSync(connector.platform, connector.accountId);
-
   const statusLine = (c: ConnectorStateView): string => {
-    if (!c.connected) return c.lastError || "Paused — turn on to reconnect.";
-    return `${c.itemCount} saved · updated ${relativeTime(c.lastSyncAt)}`;
+    if (!c.connected) return c.lastError || "Disconnected. Reconnect to keep bringing in new saves.";
+    const summary = `${c.itemCount.toLocaleString()} saved · updated ${relativeTime(c.lastSyncAt)}`;
+    return c.lastError ? `${summary}. ${c.lastError}` : summary;
   };
 
   return (
-    <SettingGroup label="Saved from social">
-      <p className="-mt-1 mb-3 px-1 text-xs leading-relaxed text-foreground-tertiary">
-        {cloudConnected
-          ? "Connect an account and Vibesearch saves your bookmarks and saved posts to this library, then backs them up to your cloud."
-          : "Connect an account and Vibesearch saves your bookmarks and saved posts to this browser. No account needed; sign in later to back them up."}
-      </p>
-
-      {/* One block per platform: connected accounts (multi) + a connect affordance. */}
-      {PLATFORMS.map(({ platform, label, icon, hint }) => {
+    <>
+      {PLATFORMS.map(({ platform, label, icon: Icon, hint }) => {
         const accounts = accountsFor(platform);
         const connecting = busy === `connect:${platform}`;
-        const isSyncing = syncingPlatform === platform;
+        const syncing = progress[platform];
         return (
           <React.Fragment key={platform}>
             {accounts.length === 0 ? (
               <SettingRow
                 title={
                   <span className="flex items-center gap-2">
-                    <PlatformIcon Icon={icon} />
+                    <ConnectorIcon><Icon className="size-4" /></ConnectorIcon>
                     {label}
                   </span>
                 }
-                description={hint}
+                description={syncing ?? hint}
               >
-                <Switch on={false} busy={connecting} onToggle={() => void connect(platform)} label={`Connect ${label}`} />
+                <StatusBadge tone="neutral">{syncing ? "Syncing…" : "Not connected"}</StatusBadge>
+                <Button type="button" variant="outline" size="sm" onClick={() => void connect(platform)} disabled={connecting} static={connecting}>
+                  {connecting ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
+                  Connect
+                </Button>
               </SettingRow>
             ) : (
               accounts.map((c, i) => {
-                const toggling = busy === `toggle:${c.platform}:${c.accountId}`;
-                const expired = !c.connected && !!c.lastError;
+                const disconnecting = busy === `disconnect:${c.platform}:${c.accountId}`;
                 return (
                   <SettingRow
                     key={c.accountId}
                     title={
                       <span className="flex items-center gap-2">
-                        <PlatformIcon Icon={icon} />
-                        <span className="flex flex-col">
-                          <span className="flex items-center gap-1.5">
-                            {i === 0 ? label : ""}
-                            <span className="text-xs font-normal text-foreground-secondary">
-                              {c.handle.startsWith("id:") ? "connected" : `@${c.handle}`}
-                            </span>
-                            {expired && <TriangleAlert className="size-3 text-foreground-danger" />}
-                          </span>
+                        <ConnectorIcon><Icon className="size-4" /></ConnectorIcon>
+                        <span className="flex items-center gap-1.5">
+                          {i === 0 ? label : ""}
+                          {!c.handle.startsWith("id:") && (
+                            <span className="text-xs font-normal text-foreground-secondary">@{c.handle}</span>
+                          )}
                         </span>
                       </span>
                     }
-                    description={isSyncing ? "Syncing… (watch progress above)" : statusLine(c)}
+                    description={syncing ?? statusLine(c)}
                   >
-                    {isSyncing ? (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => cancelSync(platform)} className="text-foreground-danger hover:text-foreground-danger">
-                        <X className="size-4" /> Cancel
-                      </Button>
+                    {syncing ? (
+                      <>
+                        <StatusBadge tone="neutral">Syncing…</StatusBadge>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => cancelSync(platform)} className="text-foreground-danger hover:text-foreground-danger">
+                          <X className="size-4" /> Cancel
+                        </Button>
+                      </>
                     ) : c.connected ? (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => syncNow(c)} className="text-foreground-secondary">
-                        <RefreshCw className="size-4" /> Sync now
-                      </Button>
-                    ) : null}
-                    <Switch on={c.connected} busy={toggling} disabled={isSyncing} onToggle={() => void toggleAccount(c)} label={`${c.connected ? "Disconnect" : "Reconnect"} ${label}`} />
+                      <>
+                        <StatusBadge tone="positive">Connected</StatusBadge>
+                        <Button type="button" variant="outline" size="sm" onClick={() => void runSync(c.platform, c.accountId)}>
+                          <RefreshCw className="size-4" /> Sync now
+                        </Button>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => void disconnect(c)} disabled={disconnecting} className="text-foreground-tertiary hover:text-foreground-danger">
+                          {disconnecting ? <Loader2 className="size-4 animate-spin" /> : <Unplug className="size-4" />}
+                          Disconnect
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <StatusBadge tone="warning">Disconnected</StatusBadge>
+                        <Button type="button" variant="outline" size="sm" onClick={() => void connect(c.platform)} disabled={connecting} static={connecting}>
+                          {connecting ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
+                          Reconnect
+                        </Button>
+                      </>
+                    )}
                   </SettingRow>
                 );
               })
@@ -215,15 +236,15 @@ export function SocialConnectors({ cloudConnected }: { cloudConnected: boolean }
                 type="button"
                 onClick={() => void connect(platform)}
                 disabled={connecting}
-                className="mb-1 ml-9 inline-flex items-center gap-1 text-xs font-medium text-foreground-tertiary transition-colors hover:text-foreground-secondary disabled:opacity-50"
+                className="mb-2 ml-9 inline-flex items-center gap-1 text-xs font-medium text-foreground-tertiary transition-colors hover:text-foreground-secondary disabled:opacity-50"
               >
                 {connecting ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />}
-                Add another account
+                Add another {label} account
               </button>
             )}
           </React.Fragment>
         );
       })}
-    </SettingGroup>
+    </>
   );
 }

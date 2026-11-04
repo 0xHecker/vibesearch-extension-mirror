@@ -53,9 +53,19 @@ import {
   sameStringArray,
 } from "@src/pages/search/workspace/query/model";
 
+const readSettingsDeepLink = (): boolean => {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("settings") !== "account") return false;
+  url.searchParams.delete("settings");
+  window.history.replaceState(null, "", url);
+  return true;
+};
+
 const SearchInner = () => {
   const [isOpen, setIsOpen] = useState(true);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // The popup links straight to a section. Read it once, so a reload does not reopen it.
+  const [settingsOpen, setSettingsOpen] = useState(readSettingsDeepLink);
+  const openAccountSettings = useCallback((): void => setSettingsOpen(true), []);
   const [binNonce, setBinNonce] = useState(0);
   const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
   const [isImportSharedDialogOpen, setIsImportSharedDialogOpen] =
@@ -804,6 +814,7 @@ const SearchInner = () => {
           isPrivateUnlocked,
           onChangePassword: openPasswordChange,
           debugAvailable: isDevBuild,
+          onOpenAccount: openAccountSettings,
           debugEnabled: isDebugSearchEnabled,
           onToggleDebug: toggleDebug,
         },
@@ -942,6 +953,8 @@ const SearchInner = () => {
         showEmptyState: showEmptySearchState,
         queryHasText: queryText.trim().length > 0,
         onClearQuery: clearQuery,
+        onOpenAccount: openAccountSettings,
+        onImportBookmarks: sidebarHandlers.importBrowserBookmarks,
         hasActiveQuery,
         searchResults: {
           items,

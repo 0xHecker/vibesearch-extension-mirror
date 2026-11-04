@@ -104,7 +104,7 @@ export function DataSection({
       setSummary(staged.summary);
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "That file is not a VibeSearch backup export."
+        cause instanceof Error ? cause.message : "That file is not a Vibesearch backup export."
       );
     } finally {
       setIsStaging(false);
@@ -299,7 +299,7 @@ export function DataSection({
       <SettingGroup label="Backup & restore">
         <SettingRow
           title="Back up to Google Drive"
-          description="Create or update a private portable VibeSearch backup in your connected Drive account."
+          description="Create or update a private portable Vibesearch backup in your connected Drive account."
         >
           <Button
             type="button"
@@ -333,7 +333,7 @@ export function DataSection({
 
         <SettingRow
           title="Restore from a backup file"
-          description="Drop a VibeSearch JSON export below. Records merge by ID; keyword search is ready first."
+          description="Drop a Vibesearch JSON export below. Records merge by ID; keyword search is ready first."
           align="start"
         >
           {stagedRestoreId && (
@@ -397,7 +397,7 @@ export function DataSection({
 
         <SettingRow
           title="Restore from Google Drive"
-          description="Merge a portable backup created by VibeSearch. Links and remote media restore; OPFS-only media needs a local backup."
+          description="Merge a portable backup created by Vibesearch. Links and remote media restore; OPFS-only media needs a local backup."
           align="start"
         >
           <Button type="button" variant="outline" size="sm" onClick={() => void handleFindDrive()} disabled={isBusy} static={isLoadingDrive}>
@@ -432,7 +432,7 @@ export function DataSection({
             ))}
           </ul>
         ) : driveChecked && !isLoadingDrive ? (
-          <SettingStatus tone="info">No VibeSearch backups found in Google Drive.</SettingStatus>
+          <SettingStatus tone="info">No Vibesearch backups found in Google Drive.</SettingStatus>
         ) : null}
 
         {needsRebuild && (
