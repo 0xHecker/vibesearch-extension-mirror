@@ -26,9 +26,25 @@ const priced = (label: string, price: string | null | undefined) => (price ? `${
 const date = (value: number | null | undefined) =>
   value ? new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 
+/** A subscription that failed to charge can still come back, so it is fixed rather than bought again. */
+const paymentProblem = (summary: BillingSummary): boolean => {
+  const status = summary.subscription?.status ?? "";
+  return status === "past_due" || status === "on_hold" || status === "paused" ||
+    (summary.plan === "free" && status === "active");
+};
+
+/** A plan that ended has nothing left to manage; it can be bought again. */
+const canManageSubscription = (summary: BillingSummary): boolean =>
+  !!summary.subscription && (summary.plan === "pro" || paymentProblem(summary));
+
 const planDescription = (summary: BillingSummary): string => {
   if (!summary.enforced) return "Plan limits are off on this server.";
   const used = `${number(summary.usage.cloudItems)} of ${number(summary.limits.cloudItems)} items backed up`;
+  if (paymentProblem(summary)) {
+    return summary.plan === "pro"
+      ? `${used}. Your last payment didn't go through. Update your card before ${date(summary.proUntil)} to keep Pro.`
+      : `${used}. Your last payment didn't go through, so this account is on the Free plan. Update your card to get Pro back.`;
+  }
   if (summary.plan === "free") {
     return `${used}. Free backs up 100 items; everything else stays on this device. Pro backs up your whole library.`;
   }
@@ -147,10 +163,10 @@ export function BillingPanel() {
         }
         description={planDescription(summary)}
       >
-        {summary.subscription ? (
+        {canManageSubscription(summary) ? (
           <Button type="button" variant="outline" size="sm" onClick={() => void openPortal()} disabled={busy !== null}>
             {busy === "portal" && <Loader2 className="size-4 animate-spin" />}
-            Manage subscription
+            {paymentProblem(summary) ? "Update payment" : "Manage subscription"}
           </Button>
         ) : (
           <>
