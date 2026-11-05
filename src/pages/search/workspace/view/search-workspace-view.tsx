@@ -132,7 +132,7 @@ export function SearchWorkspaceView({
           id="search-results"
           data-theme="light"
           className={cn(
-            "min-h-dvh bg-background-page relative transition-[padding] duration-400 ease-in-out",
+            "flow-root min-h-dvh bg-background-page relative transition-[padding] duration-400 ease-in-out",
             navigation.panelOpen && "md:pl-[272px]",
           )}
         >
@@ -288,6 +288,8 @@ function ResultSummary({
   onPreviousPage,
   onNextPage,
 }: ResultSummaryView) {
+  // An empty first page already explains itself below; counts and paging only add noise.
+  if (!loading && !error && resultMeta.total === 0 && resultMeta.page === 1 && !debugEnabled) return null;
   return (
     <div className="w-full max-w-5xl mx-auto mt-3 px-1">
       <div className="mt-2 flex items-center justify-between gap-3 text-xs text-foreground-secondary">

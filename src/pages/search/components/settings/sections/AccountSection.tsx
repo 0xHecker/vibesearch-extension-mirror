@@ -11,6 +11,7 @@ import { showErrorToast, showSuccessToast } from "@src/utils/toast-feedback";
 import { GoogleIcon } from "../BrandIcons";
 import { SectionHeading, SettingGroup, SettingRow, SettingSwitch } from "../SettingsPrimitives";
 import { BillingPanel } from "./BillingPanel";
+import { ImportStatusPanel } from "./ImportStatusPanel";
 
 type RuntimeResponse<T> = { success?: boolean; payload?: T; error?: string };
 
@@ -258,6 +259,7 @@ export function AccountSection() {
           </SettingGroup>
 
           <BillingPanel />
+          <ImportStatusPanel />
         </>
       )}
     </div>

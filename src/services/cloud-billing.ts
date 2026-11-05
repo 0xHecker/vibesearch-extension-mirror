@@ -73,6 +73,11 @@ async function billingRequest(path: string, init: { method: "GET" | "POST" | "PU
 }
 
 export const cloudBillingService = {
+  /** What the cloud is doing with this account's saves. An older server has no such route. */
+  async imports(): Promise<unknown> {
+    return billingRequest("/v1/billing/imports");
+  },
+
   async summary(): Promise<BillingSummary> {
     return billingSummarySchema.parse(await billingRequest("/v1/billing"));
   },

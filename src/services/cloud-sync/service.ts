@@ -85,6 +85,7 @@ let drainInFlight: Promise<CloudSyncDrainResult> | null = null;
 let drainController: AbortController | null = null;
 let drainGeneration = 0;
 const CLOUD_SYNC_REQUEST_TIMEOUT_MS = 30_000;
+const INTERACTIVE_PUSH_MAX = 3;
 const CLOUD_SYNC_MAX_RESPONSE_BYTES = 1024 * 1024;
 const cloudSyncJsonSchema: z.ZodType<JsonValue> = z.json();
 
@@ -803,7 +804,8 @@ export class CloudSyncService {
             authorization: `Bearer ${token}`,
             "content-type": "application/json",
           },
-          body: JSON.stringify({ clientId, changes }),
+          // A person saving sends a few at a time; an import or a rescan fills the batch.
+          body: JSON.stringify({ clientId, changes, ...(changes.length <= INTERACTIVE_PUSH_MAX ? { demand: "interactive" } : {}) }),
           signal: requestController.signal,
         }, isCurrent);
         if (response.ok) {

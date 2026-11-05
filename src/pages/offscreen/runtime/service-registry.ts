@@ -208,7 +208,7 @@ export function registerOffscreenServices(
     ],
   });
   router.registerService("cloudBilling", cloudBillingService, {
-    methods: ["summary", "setAiAuto", "setOvernight", "processSkipped", "checkout", "portal"],
+    methods: ["summary", "imports", "setAiAuto", "setOvernight", "processSkipped", "checkout", "portal"],
   });
   router.registerService("cloudAuth", cloud.cloudAuth, {
     methods: ["status", "connect", "disconnect", "connection", "validateConnection", "rejectConnection"],

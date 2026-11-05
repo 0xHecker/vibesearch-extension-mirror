@@ -211,10 +211,7 @@ export function BillingPanel() {
 
       <SettingRow
         title="Imports overnight, at half price"
-        description={`Imported saves wait for midnight to 6 am in your time zone and cost half the credits. Saves you make one at a time are never delayed.${
-          summary.ai.overnightQueued
-            ? ` ${number(summary.ai.overnightQueued)} waiting, about ${number(summary.ai.overnightCredits ?? 0)} credits.`
-            : ""}`}
+        description="Imported saves wait for midnight to 6 am in your time zone and cost half the credits. Saves you make one at a time are never delayed."
       >
         <SettingSwitch
           checked={summary.ai.overnight === true}
