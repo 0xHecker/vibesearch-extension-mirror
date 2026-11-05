@@ -37,7 +37,7 @@ export function FeedbackSection() {
     <div>
       <SectionHeading
         title="Feedback"
-        description="Vibesearch is free and open source. Issues, ideas, and stars are all hugely appreciated."
+        description="Vibesearch is free to use on this device, with no account. Cloud sync costs money to run, so Free backs up 100 items and Pro backs up your whole library. Issues, ideas, and stars are all hugely appreciated."
       />
 
       {/* Author card */}
@@ -92,7 +92,7 @@ export function FeedbackSection() {
 
         <SettingRow
           title="Browse the source"
-          description="Read the code, contribute, or fork it — it's all open."
+          description="Read the extension's code on GitHub. You can change and share it for noncommercial use."
         >
           <ExternalAction href={REPO_URL}>
             <GitHubIcon className="size-4" />

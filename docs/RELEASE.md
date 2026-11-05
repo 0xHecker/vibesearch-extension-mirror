@@ -118,7 +118,7 @@ Vibesearch JSON files it created, but it cannot browse arbitrary Drive contents.
 ### Notion OAuth/export
 
 - ☑ Public OAuth connection `VibeSearch` uses callback
-  `https://vibesearch-api.watermelons.workers.dev/oauth/notion/callback`.
+  `https://api.vibesearch.app/oauth/notion/callback`.
 - ☑ The connection is installable in any workspace and requests content read/update/insert only;
   it does not request comments or user profile/email access.
 - ☑ `NOTION_CLIENT_ID` is a Worker variable and `NOTION_CLIENT_SECRET` is a Cloudflare secret.
