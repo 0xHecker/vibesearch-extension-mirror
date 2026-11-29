@@ -26,6 +26,7 @@ Related files:
     Chair page first.
   - The console showed no CSP errors, no page errors and no failed requests.
 - [x] Four screenshots at 1280×800 in `release/store-assets/`.
+- [x] The privacy policy is live at `https://vibesearch.app/privacy` (deployed 2026-11-29).
 - [x] Privacy policy, listing text, permission reasons and data answers rewritten for 1.4.6. They
   now cover cookies, unlimitedStorage, nativeMessaging, social imports, accounts, AI credits and
   payments.
@@ -47,19 +48,17 @@ Related files:
 
 ## 3. Owner steps
 
-1. Deploy the site so that `https://vibesearch.app/privacy` is live (`apps/site`). The store
-   rejects a policy URL that does not load.
-2. Open the [Developer Dashboard](https://chrome.google.com/webstore/devconsole). Pay the one-time
+1. Open the [Developer Dashboard](https://chrome.google.com/webstore/devconsole). Pay the one-time
    $5 fee if you have not.
-3. Upload `release/vibesearch-chrome-1.4.6.zip`. If the item already exists, make sure that its
+2. Upload `release/vibesearch-chrome-1.4.6.zip`. If the item already exists, make sure that its
    Item ID is `heembgihcngbcadkkpcmkhhlldkidoph`. Google Drive sign-in and Notion sign-in work only
    with that ID.
-4. Fill the Store listing tab from the listing file. Upload the four screenshots.
-5. Fill the Privacy practices tab from the listing file: single purpose, permission reasons,
+3. Fill the Store listing tab from the listing file. Upload the four screenshots.
+4. Fill the Privacy practices tab from the listing file: single purpose, permission reasons,
    remote code, data types, the three statements and the policy URL.
-6. Paste the reviewer notes into the Test instructions tab.
-7. Optional: verify `vibesearch.app` in Google Search Console, then set it as the official URL.
-8. Submit for review.
+5. Paste the reviewer notes into the Test instructions tab.
+6. Optional: verify `vibesearch.app` in Google Search Console, then set it as the official URL.
+7. Submit for review.
 
 ## 4. Test with real accounts before you submit (recommended)
 
