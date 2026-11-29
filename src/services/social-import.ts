@@ -251,7 +251,13 @@ export class SocialImportService {
       const newSpaces: SpaceDocType[] = [];
       const newFolders: FolderDocType[] = [];
       const items: ItemDocType[] = [];
+      // Earlier spaces are full: start at this account's newest space instead of
+      // counting every earlier one, which grew with the account on every batch.
+      const existingSpaceIds = new Set(existingSpaces.map((entry) => entry.get("id") as string));
       let part = 0;
+      for (let candidate = 0; candidate <= existingSpaces.length; candidate += 1) {
+        if (existingSpaceIds.has(spaceIdFor(platform, candidate, account))) part = candidate;
+      }
       let remaining = fresh;
       while (remaining.length) {
         const { space, folder } = spaceAndFolder(platform, part, now, account);
@@ -262,7 +268,7 @@ export class SocialImportService {
           continue;
         }
         const used = storedSpace
-          ? (await db.items.find({ selector: { spaceId: { $eq: space.id } } }).exec()).length
+          ? await db.items.count({ selector: { spaceId: { $eq: space.id } } }).exec()
           : 0;
         const room = Math.max(0, MAX_BOOKMARKS_PER_SPACE - used);
         if (room > 0) {
