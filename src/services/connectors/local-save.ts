@@ -255,7 +255,7 @@ async function saveToCompanion(
 export async function saveConnectorItemsLocally(
   platform: ConnectorPlatform,
   items: CapturedItem[],
-  opts?: { shouldCancel?: () => boolean },
+  opts?: { shouldCancel?: () => boolean; account?: { accountId: string; handle: string } },
 ): Promise<LocalSaveResult> {
   if (!items.length) return { pushed: 0, skipped: 0, failed: 0 };
   const policy = await readExtensionPolicy();
@@ -263,7 +263,7 @@ export async function saveConnectorItemsLocally(
   const result = await sendForwardedToOffscreen<SocialImportResult>({
     service: "socialImport",
     type: "importItems",
-    payload: { platform: platform as SocialPlatform, items },
+    payload: { platform: platform as SocialPlatform, items, ...(opts?.account ? { account: opts.account } : {}) },
   });
   const accounted = result.imported + result.skipped;
   return {

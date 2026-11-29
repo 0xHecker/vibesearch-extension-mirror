@@ -34,6 +34,9 @@ type SidebarDialogsProps = {
   onNextBinPage: () => void;
   onPreviousBinPage: () => void;
   restoreBinEntry: (entry: BinEntry) => Promise<void>;
+  restoreBinEntries: (entries: BinEntry[]) => Promise<void>;
+  deleteBinEntriesForever: (entries: BinEntry[]) => Promise<void>;
+  emptyBin: () => Promise<void>;
   setDeleteBinEntryState: Dispatch<SetStateAction<DeleteBinEntryState | null>>;
   deleteFolderState: DeleteFolderState | null;
   setDeleteFolderState: Dispatch<SetStateAction<DeleteFolderState | null>>;
@@ -66,6 +69,9 @@ export function SidebarDialogs({
   onNextBinPage,
   onPreviousBinPage,
   restoreBinEntry,
+  restoreBinEntries,
+  deleteBinEntriesForever,
+  emptyBin,
   setDeleteBinEntryState,
   deleteFolderState,
   setDeleteFolderState,
@@ -98,6 +104,9 @@ export function SidebarDialogs({
         onPreviousPage={onPreviousBinPage}
         onRestore={(entry) => void restoreBinEntry(entry)}
         onRequestDelete={(entry) => setDeleteBinEntryState({ entry })}
+        onRestoreMany={restoreBinEntries}
+        onDeleteMany={deleteBinEntriesForever}
+        onEmpty={emptyBin}
       />
 
       <ConfirmDialog

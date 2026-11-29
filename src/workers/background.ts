@@ -24,6 +24,7 @@ import {
   disconnect as disconnectConnector,
   listConnectors,
   setAutoSync as setConnectorAutoSync,
+  setAiProcessing as setConnectorAiProcessing,
   syncAllConnected,
   syncConnector,
   type ConnectorSyncOutcome,
@@ -76,6 +77,7 @@ import {
   trackOffscreenRequest,
 } from "@src/workers/background/runtime";
 import { importSharedLink } from "@src/workers/background/share-import";
+import { parsePageCapture } from "@src/common/page-capture";
 import {
   isVibeShareUrl,
   normalizeHttpUrl,
@@ -85,10 +87,13 @@ const BackgroundPayloadSchema = z.object({
   accessToken: z.string().optional(),
   accountId: z.string().optional(),
   autoSave: z.boolean().optional(),
+  aiProcessing: z.enum(["vibesearch", "agent"]).optional(),
+  capture: z.unknown().optional(),
   folderId: z.string().optional(),
   force: z.boolean().optional(),
   itemId: z.string().optional(),
   mode: z.string().optional(),
+  newFolderName: z.string().max(200).optional(),
   on: z.boolean().optional(),
   pendingId: z.string().optional(),
   platform: z.string().optional(),
@@ -116,6 +121,7 @@ const CONNECTOR_MESSAGE_TYPES = new Set([
   "CONNECTOR_CONNECT",
   "CONNECTOR_DISCONNECT",
   "CONNECTOR_SET_AUTOSYNC",
+  "CONNECTOR_SET_AI_PROCESSING",
 ]);
 const GOOGLE_WORKSPACE_MESSAGE_TYPES = new Set([
   "GOOGLE_AUTH_STATUS",
@@ -337,7 +343,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const url = normalizeHttpUrl(payload.url ?? null);
     const title = payload.title;
     if (sender.id === chrome.runtime.id && tabId !== undefined && url) {
-      rememberHoverSaveTarget(tabId, url, title);
+      rememberHoverSaveTarget(tabId, url, title, parsePageCapture(payload.capture));
     }
     return;
   }
@@ -489,8 +495,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (request.target === "background" && request.type === "MOVE_SAVED_ITEM") {
     const itemId = payload.itemId ?? "";
     const folderId = payload.folderId ?? "";
-    if (itemId && folderId) {
-      void moveSavedItemToFolder(itemId, folderId, sender?.tab);
+    const newFolderName = payload.newFolderName?.trim() ?? "";
+    if (itemId && (folderId || newFolderName)) {
+      void moveSavedItemToFolder(
+        itemId,
+        folderId,
+        sender?.tab,
+        newFolderName ? { name: newFolderName, spaceId: payload.spaceId ?? "" } : undefined,
+      );
     }
     return;
   }
@@ -623,7 +635,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const platform = payload.platform ?? "";
         if (!isConnectorPlatform(platform))
           throw new Error("Unknown connector.");
-        const state = await connectConnector(platform);
+        const ai = payload.aiProcessing;
+        const state = await connectConnector(
+          platform,
+          ai === "agent" || ai === "vibesearch" ? ai : undefined,
+        );
         sendResponse({ ok: true, state });
       } catch (err) {
         sendResponse({
@@ -660,6 +676,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         payload.accountId ?? "",
         payload.on === true,
       );
+      sendResponse({ ok: true });
+    })().catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (
+    request.target === "background" &&
+    request.type === "CONNECTOR_SET_AI_PROCESSING"
+  ) {
+    void (async () => {
+      const platform = payload.platform ?? "";
+      if (!isConnectorPlatform(platform)) throw new Error("Unknown connector.");
+      const ai = payload.aiProcessing;
+      if (ai !== "agent" && ai !== "vibesearch") throw new Error("Unknown choice.");
+      await setConnectorAiProcessing(platform, payload.accountId ?? "", ai);
       sendResponse({ ok: true });
     })().catch(() => sendResponse({ ok: false }));
     return true;

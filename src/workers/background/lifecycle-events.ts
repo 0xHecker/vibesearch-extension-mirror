@@ -206,7 +206,13 @@ export const registerBackgroundLifecycle = (
       })().catch(() => {});
     }
     if (areaName === "local" && changes[CLOUD_SYNC_TOKEN_KEY]?.newValue) {
-      void triggerArchiveOutboxDrain();
+      // Signing in: copies taken while signed out sit under this device's key, which
+      // web and mobile never read. Move them into the account now, not at next startup.
+      void (async () => {
+        await claimAnonymousArchives();
+        await queueMissingCloudArchives({ force: true });
+        await triggerArchiveOutboxDrain();
+      })().catch(() => {});
     }
   });
 

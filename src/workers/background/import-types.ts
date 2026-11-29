@@ -1,3 +1,4 @@
+import type { PageCapture } from "@src/common/page-capture";
 import type { ItemDocType } from "@src/schemas/item_schema";
 import type { ShareSnapshotV1 } from "@src/services/share-snapshot";
 
@@ -26,11 +27,14 @@ export type ImportClickContext = {
   tabUrl: string | null;
   tabTitle: string;
   tabFavIconUrl: string | null;
+  /** The post that was right-clicked, as the page showed it. */
+  capture?: PageCapture;
   capturedAt: number;
 };
 export type HoverSaveTarget = {
   url: string;
   title?: string;
+  capture?: PageCapture;
   capturedAt: number;
 };
 export type ImportMediaUpload = { url?: string | null; key?: string };
@@ -79,6 +83,8 @@ export type PreparedImportContent = {
   isMetaFetched: boolean;
   archiveUrl?: string;
   liveArchiveUrl?: string;
+  /** The post as the page showed it, when this save is one. */
+  capture?: PageCapture;
 };
 
 export type ScreenshotRegionSelection = {

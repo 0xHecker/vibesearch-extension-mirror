@@ -67,6 +67,42 @@ async function detectAccount(): Promise<ConnectorAccount | null> {
   return { platform: "instagram", accountId: dsUserId, handle, displayName, avatarUrl };
 }
 
+type IgObject = Record<string, unknown>;
+const igObject = (value: unknown): IgObject | undefined =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as IgObject : undefined;
+
+/** The account's named collections (Instagram's own "All posts" is left out). Best effort. */
+async function fetchCollections(): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  try {
+    const res = await igFetch("/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D");
+    if (!res?.ok) return names;
+    const raw = igObject(await tryReadJsonResponse(res));
+    for (const entry of Array.isArray(raw?.items) ? raw.items : []) {
+      const collection = igObject(entry);
+      const id = collection?.collection_id;
+      const name = collection?.collection_name;
+      if ((typeof id === "string" || typeof id === "number") && typeof name === "string" && name.trim()) {
+        names.set(String(id), name.trim());
+      }
+    }
+  } catch {
+    /* collections are optional */
+  }
+  return names;
+}
+
+/** The first named collection a saved post is in, from the saved feed's own entry. */
+const collectionOf = (entry: IgObject, names: Map<string, string>): { id: string; name: string } | undefined => {
+  const media = igObject(entry.media) ?? entry;
+  const ids = Array.isArray(media.saved_collection_ids) ? media.saved_collection_ids : [];
+  for (const id of ids) {
+    const name = names.get(String(id));
+    if (name) return { id: String(id), name };
+  }
+  return undefined;
+};
+
 async function fetchSaved(opts: { sinceId?: string; cursor?: string; maxPages?: number; onProgress?: (d: string) => void; shouldCancel?: () => boolean }): Promise<FetchSavedResult> {
   const account = await detectAccount();
   if (!account) throw new Error("You're not logged in to Instagram in this browser. Open instagram.com and sign in.");
@@ -77,6 +113,7 @@ async function fetchSaved(opts: { sinceId?: string; cursor?: string; maxPages?: 
   let nextCursor = opts.cursor;
   let newestId: string | undefined;
   let complete = false;
+  const collections = await fetchCollections();
 
   for (let page = 0; page < maxPages; page++) {
     if (opts.shouldCancel?.()) {
@@ -100,16 +137,20 @@ async function fetchSaved(opts: { sinceId?: string; cursor?: string; maxPages?: 
     const entries = findInstagramEntryList(raw);
     console.log(`[Vibesearch · Instagram] page ${page + 1}: found ${entries.length} saved post(s)`);
     const candidates = entries
-      .map((entry) =>
-        normalizeEntry(entry, {
+      .map((entry) => {
+        const item = normalizeEntry(entry, {
           source: "instagram",
           idPrefix: "ig",
           connector: "instagram-saved",
           defaultType: "social",
           origin: "https://www.instagram.com",
           buildUrl: ({ code }) => (code ? `https://www.instagram.com/p/${code}/` : "https://www.instagram.com/"),
-        })
-      )
+        });
+        const collection = item ? collectionOf(entry as IgObject, collections) : undefined;
+        return item && collection
+          ? { ...item, fields: { ...(item.fields ?? { externalId: item.externalId, connector: "instagram-saved" }), importFolderId: collection.id, importFolderName: collection.name } }
+          : item;
+      })
       .filter((item): item is CapturedItem => item !== null);
     const window = selectSavedSyncWindow(candidates, {
       externalIdPrefix: "ig:",

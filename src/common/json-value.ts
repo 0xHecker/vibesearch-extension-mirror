@@ -24,6 +24,14 @@ export function parseJsonValue(value: any): JsonValue {
   return jsonValueSchema.parse(value);
 }
 
+/**
+ * Parse a library event (an RxDB change, say) that holds `undefined` fields,
+ * which JSON drops: an insert has no `previousDocumentData`.
+ */
+export function parseJsonLikeValue(value: any): JsonValue {
+  return jsonValueSchema.parse(JSON.parse(JSON.stringify(value ?? null)));
+}
+
 /** Decode an HTTP response once, at the connector boundary. */
 export async function readJsonResponse(response: Response): Promise<JsonValue> {
   return jsonValueSchema.parse(await response.json());

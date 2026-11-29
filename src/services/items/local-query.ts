@@ -465,7 +465,8 @@ export async function runLocalQueryWithVectorLease(
       const itemById = new Map<string, ItemDocType>();
       for (const id of itemIds) {
         const doc = byId.get(id);
-        if (!doc) continue;
+        // A binned save never comes back through search, even if the index has not caught up yet.
+        if (!doc || (doc.get("deletedAt") || 0) > 0) continue;
         itemById.set(id, doc.toMutableJSON());
       }
       return itemIds.flatMap((id) => {

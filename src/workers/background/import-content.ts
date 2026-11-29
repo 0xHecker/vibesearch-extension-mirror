@@ -1,4 +1,5 @@
 import type { ItemDocType } from "@src/schemas/item_schema";
+import { pageCaptureMatches, pageCapturePostKey, type PageCapture } from "@src/common/page-capture";
 import { saveMediaToOpfs } from "@src/services/media-storage";
 import { OCR_MODEL_VERSION } from "@src/services/ocr-model-config";
 import { isMetadataFetchableUrl } from "@src/utils/metadata-url";
@@ -8,6 +9,7 @@ import {
   captureScreenshotBlob,
   contextText,
   createTitle,
+  capturePagePost,
   extractContentFromPage,
   suggestedTags,
   uploadRemoteMediaIfPresent,
@@ -724,6 +726,13 @@ export const prepareImportContent = async (
   const primaryUrl =
     normalizeHttpUrl(extracted?.canonicalUrl || null) || resolved.url;
   const source = inferSource(primaryUrl);
+
+  // A post the page shows in full needs no scrape: save it as it was seen.
+  const known = pageCaptureMatches(context.capture, primaryUrl) ? context.capture : null;
+  const capture = known
+    ? known.textTruncated ? (await capturePagePost(tab, known)) ?? known : known
+    : await capturePagePostFor(tab, primaryUrl);
+  if (capture) return capturedPostContent(capture, context, source, tab);
   let media: ItemDocType["media"] | undefined;
   let displayImageUrl: string | undefined;
 
@@ -829,6 +838,69 @@ export const prepareImportContent = async (
   };
 };
 
+/** The tab's own post, when the save is of the page that shows it. */
+const capturePagePostFor = async (
+  tab: chrome.tabs.Tab | undefined,
+  primaryUrl: string,
+): Promise<PageCapture | null> => {
+  const tabKey = pageCapturePostKey(tab?.url);
+  // Only a post page (instagram:…, x:…) has a post to read; any other page is read by the cloud.
+  if (!tabKey?.includes(":") || tabKey !== pageCapturePostKey(primaryUrl)) return null;
+  const capture = await capturePagePost(tab);
+  return pageCaptureMatches(capture, primaryUrl) ? capture : null;
+};
+
+const capturedTitle = (capture: PageCapture): string => {
+  const line = capture.text?.split(/\r?\n/).find((part) => part.trim())?.trim();
+  if (line) return trimText(line, 120);
+  const site = { instagram: "Instagram", x: "X", tiktok: "TikTok", youtube: "YouTube" }[capture.platform];
+  return capture.handle ? `${site} post by @${capture.handle}` : `${site} post`;
+};
+
+/**
+ * A captured post saves as it was seen: its caption, author and pictures. No
+ * link details are fetched (the feed's own page tags would describe the feed,
+ * not the post). The page copy is still queued like any other save, but taken
+ * live only when the open tab is the post itself, never of a timeline.
+ */
+const capturedPostContent = (
+  { textTruncated: _cut, ...capture }: PageCapture,
+  context: ImportClickContext,
+  source: ItemDocType["source"],
+  tab: chrome.tabs.Tab | undefined,
+): PreparedImportContent => {
+  const postKey = pageCapturePostKey(capture.url);
+  const onPostPage = !!postKey && pageCapturePostKey(tab?.url) === postKey;
+  const media: ItemDocType["media"] = capture.media.map((entry) => ({
+    type: entry.kind,
+    originalUrl: entry.url,
+    storageType: "hotlink" as const,
+    ...(entry.alt ? { altText: entry.alt } : {}),
+    ...(entry.width ? { width: entry.width } : {}),
+    ...(entry.height ? { height: entry.height } : {}),
+    pageUrl: capture.url,
+    capturedAt: context.capturedAt,
+  }));
+  const picture = capture.media.find((entry) => entry.kind === "image")?.url
+    ?? capture.media.find((entry) => entry.thumbnailUrl)?.thumbnailUrl;
+  return {
+    itemId: crypto.randomUUID(),
+    primaryUrl: capture.url,
+    title: capturedTitle(capture),
+    textContent: capture.text ?? "",
+    source,
+    iconUrl: context.tabFavIconUrl || undefined,
+    ...(picture ? { displayImageUrl: picture } : {}),
+    ...(media.length ? { media } : {}),
+    tags: suggestedTags(context, source),
+    shouldFetchMetadata: false,
+    isMetaFetched: true,
+    archiveUrl: capture.url,
+    ...(onPostPage ? { liveArchiveUrl: resolveLiveArchiveUrl(context, tab) } : {}),
+    capture,
+  };
+};
+
 export const toItemPayload = (params: {
   id?: string;
   context: ImportClickContext;
@@ -851,7 +923,12 @@ export const toItemPayload = (params: {
   shouldFetchMetadata?: boolean;
   isMetaFetched?: boolean;
   deferBackgroundProcessing?: boolean;
-}) => ({
+}) => {
+  // The post rides along while the save is still of that post (a draft can change its link).
+  const capture = pageCaptureMatches(params.context.capture, params.primaryUrl) ? params.context.capture : undefined;
+  return {
+  ...(capture ? { fields: { pageCapture: capture } } : {}),
+  ...(capture?.handle || capture?.author ? { authorUsername: capture.handle || capture.author } : {}),
   id: params.id,
   folderId: params.folderId,
   url: params.primaryUrl,
@@ -877,4 +954,5 @@ export const toItemPayload = (params: {
   isDirty: true,
   createdAt: params.context.capturedAt,
   updatedAt: params.context.capturedAt,
-});
+  };
+};

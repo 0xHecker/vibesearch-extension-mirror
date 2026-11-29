@@ -41,9 +41,13 @@ const ITEM_SOURCES = new Set<ItemDocType["source"]>([
   "threads", "mastodon", "bluesky", "github", "spotify", "ytmusic", "vimeo", "soundcloud", "article",
 ]);
 
+/** The platform account a connector run read from; each one gets its own space. */
+export type SocialImportAccount = { accountId: string; handle: string };
+
 export type SocialImportPayload = {
   platform: SocialPlatform;
   items: CapturedItem[];
+  account?: SocialImportAccount;
 };
 
 export type SocialImportResult = {
@@ -68,23 +72,32 @@ const stableHash = (value: string): string => {
 
 /** The library id of a connector save; stable across runs and devices. */
 export const socialItemId = (externalId: string): string => `social-save-item-${stableHash(externalId)}`;
-const spaceIdFor = (platform: SocialPlatform, part: number) =>
-  `${SOCIAL_SPACE_ID_PREFIX}${stableHash(`${platform}:${part}`)}`;
-const folderIdFor = (platform: SocialPlatform, part: number) =>
-  `social-save-folder-${stableHash(`${platform}:${part}`)}`;
+// Saves from before accounts were recorded keep their platform-wide spaces.
+const accountScope = (platform: SocialPlatform, account?: SocialImportAccount) =>
+  account ? `${platform}:${account.accountId}` : platform;
+const spaceIdFor = (platform: SocialPlatform, part: number, account?: SocialImportAccount) =>
+  `${SOCIAL_SPACE_ID_PREFIX}${stableHash(`${accountScope(platform, account)}:${part}`)}`;
+const folderIdFor = (platform: SocialPlatform, part: number, account?: SocialImportAccount) =>
+  `social-save-folder-${stableHash(`${accountScope(platform, account)}:${part}`)}`;
+/** A platform folder (an X bookmark folder, an Instagram collection) inside one account space. */
+const collectionFolderIdFor = (spaceId: string, collectionId: string) =>
+  `social-save-folder-${stableHash(`${spaceId}:collection:${collectionId}`)}`;
+
+const handleLabel = (handle: string) => handle.startsWith("id:") ? "" : ` · @${handle.replace(/^@/u, "")}`;
 
 const spaceAndFolder = (
   platform: SocialPlatform,
   part: number,
   now: number,
+  account?: SocialImportAccount,
 ): { space: SpaceDocType; folder: FolderDocType } => {
-  const name = `${PLATFORM_LABELS[platform]}${part > 0 ? ` (${part + 1})` : ""}`;
-  const spaceId = spaceIdFor(platform, part);
+  const name = `${PLATFORM_LABELS[platform]}${account ? handleLabel(account.handle) : ""}${part > 0 ? ` (${part + 1})` : ""}`;
+  const spaceId = spaceIdFor(platform, part, account);
   return {
     space: {
       id: spaceId,
       name,
-      slug: `social-${platform}${part > 0 ? `-${part + 1}` : ""}`,
+      slug: `social-${platform}${account ? `-${stableHash(account.accountId)}` : ""}${part > 0 ? `-${part + 1}` : ""}`,
       spaceGroupId: SOCIAL_SAVES_SPACE_GROUP_ID,
       isPrivate: false,
       autoLockMs: 5 * 60 * 1000,
@@ -96,7 +109,7 @@ const spaceAndFolder = (
       updatedAt: now,
     },
     folder: {
-      id: folderIdFor(platform, part),
+      id: folderIdFor(platform, part, account),
       name,
       userId: "",
       spaceId,
@@ -188,6 +201,9 @@ export class SocialImportService {
   async importItems(payload: SocialImportPayload): Promise<SocialImportResult> {
     const platform = payload.platform;
     if (!(platform in PLATFORM_LABELS)) throw new Error("UNKNOWN_SOCIAL_PLATFORM");
+    const account = payload.account?.accountId?.trim()
+      ? { accountId: payload.account.accountId.trim().slice(0, 200), handle: (payload.account.handle || payload.account.accountId).trim().slice(0, 100) }
+      : undefined;
     const db = await (this.options.getDb ?? getDb)();
     const now = this.options.now?.() ?? Date.now();
     const sync = this.options.cloudSync ?? cloudSyncService;
@@ -214,7 +230,7 @@ export class SocialImportService {
       .find({ selector: { spaceGroupId: { $eq: SOCIAL_SAVES_SPACE_GROUP_ID } } })
       .exec();
     const spaceIds = Array.from({ length: 1 + Math.ceil(fresh.length / MAX_BOOKMARKS_PER_SPACE) + existingSpaces.length },
-      (_, part) => spaceIdFor(platform, part));
+      (_, part) => spaceIdFor(platform, part, account));
 
     return withSpaceMutationLocks(db, spaceIds, async () => {
       const group = await db.space_groups.findOne(SOCIAL_SAVES_SPACE_GROUP_ID).exec();
@@ -238,7 +254,7 @@ export class SocialImportService {
       let part = 0;
       let remaining = fresh;
       while (remaining.length) {
-        const { space, folder } = spaceAndFolder(platform, part, now);
+        const { space, folder } = spaceAndFolder(platform, part, now, account);
         const storedSpace = (await db.spaces.findOne(space.id).exec())?.toMutableJSON() as SpaceDocType | undefined;
         // A space the user deleted or archived is left alone; use the next one.
         if (storedSpace && (storedSpace.deletedAt !== 0 || storedSpace.isArchived)) {
@@ -256,9 +272,23 @@ export class SocialImportService {
           if (!storedFolder) newFolders.push(folder);
           // Without its folder the space still holds the saves, at the root.
           const folderId = !storedFolder || folderLive ? folder.id : "";
-          remaining.slice(0, room).forEach(([, captured], index) => {
-            items.push(socialLibraryItem(captured, { spaceId: space.id, folderId, chunkOrder: used + index }, now));
-          });
+          for (const [index, [, captured]] of remaining.slice(0, room).entries()) {
+            let target = folderId;
+            const collectionId = captured.fields?.importFolderId;
+            const collectionName = captured.fields?.importFolderName?.trim();
+            if (collectionId && collectionName) {
+              const id = collectionFolderIdFor(space.id, collectionId);
+              const known = newFolders.find((entry) => entry.id === id);
+              const stored = known ? null : await db.folders.findOne(id).exec();
+              if (!known && !stored) {
+                newFolders.push({ ...folder, id, name: collectionName.slice(0, 200), sortOrder: newFolders.length + 1 });
+                target = id;
+              } else if (known || stored?.get("deletedAt") === 0) {
+                target = id;
+              }
+            }
+            items.push(socialLibraryItem(captured, { spaceId: space.id, folderId: target, chunkOrder: used + index }, now));
+          }
           remaining = remaining.slice(room);
         }
         part += 1;

@@ -11,6 +11,13 @@ import type { QueryScope } from "@src/search-core/contracts";
 import type { MixedShareSelection } from "@src/services/share-snapshot";
 import { showErrorToast, showSuccessToast } from "@src/utils/toast-feedback";
 import {
+  MAX_BIN_PAGE_SIZE,
+  toBinEntryCursor,
+  type BinEntry,
+  type BinEntryCursor,
+} from "@src/common/bin";
+import { parseBinPage } from "../library/contracts";
+import {
   useCallback,
   useMemo,
   type Dispatch,
@@ -112,6 +119,68 @@ async function performCommand(options: {
     );
     return undefined;
   }
+}
+
+const BIN_COMMANDS = {
+  space: { service: "spaces", restore: "restoreFromBin", purge: "deleteSpaceForever" },
+  folder: { service: "folders", restore: "restoreFromBin", purge: "deleteForever" },
+  item: { service: "items", restore: "restoreFromBin", purge: "deleteForever" },
+} as const;
+
+/** Runs one Bin command per entry, quietly, and reports how many worked. */
+async function runBinCommands(
+  entries: BinEntry[],
+  action: "restore" | "purge",
+): Promise<{ done: number; failed: number }> {
+  let done = 0;
+  let failed = 0;
+  for (const entry of entries) {
+    const command = BIN_COMMANDS[entry.kind];
+    try {
+      const response = await requestCommand(
+        command.service,
+        command[action],
+        action === "restore" ? { id: entry.id } : { id: entry.id, expectedDeletedAt: entry.deletedAt },
+      );
+      if (response.success) done += 1;
+      else failed += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { done, failed };
+}
+
+/** Every entry in the Bin, across pages. */
+async function listAllBinEntries(): Promise<BinEntry[]> {
+  const entries: BinEntry[] = [];
+  let after: BinEntryCursor | null = null;
+  for (let guard = 0; guard < 1_000; guard += 1) {
+    const response = await chrome.runtime.sendMessage({
+      service: "bin",
+      type: "listContents",
+      target: "offscreen",
+      payload: { limit: MAX_BIN_PAGE_SIZE, after },
+    });
+    if (!response?.success) throw new Error("Could not read the Bin.");
+    const page = parseBinPage(response.payload, MAX_BIN_PAGE_SIZE);
+    entries.push(...page.entries);
+    if (!page.hasMore || page.entries.length === 0) break;
+    after = toBinEntryCursor(page.entries[page.entries.length - 1]!);
+  }
+  return entries;
+}
+
+const countLabel = (count: number) => `${count} ${count === 1 ? "item" : "items"}`;
+
+function reportBinResult(verb: string, result: { done: number; failed: number }): void {
+  if (result.failed === 0) {
+    if (result.done > 0) showSuccessToast(`${verb} ${countLabel(result.done)}.`);
+    return;
+  }
+  showErrorToast(
+    `${verb} ${countLabel(result.done)}. ${result.failed} could not be changed; unlock Private and try again.`,
+  );
 }
 
 function shareSelection(
@@ -445,6 +514,32 @@ export function useSidebarHandlers({
           failureMessage: "Could not delete saved tab.",
           successMessage: "Saved tab permanently deleted.",
         });
+        void loadBinContents();
+        scheduleQueryRefresh("high");
+      },
+      restoreBinEntries: async (entries) => {
+        reportBinResult("Restored", await runBinCommands(entries, "restore"));
+        void loadSpaces();
+        refreshFolders();
+        void loadBinContents();
+        scheduleQueryRefresh("high");
+      },
+      deleteBinEntriesForever: async (entries) => {
+        reportBinResult("Permanently deleted", await runBinCommands(entries, "purge"));
+        void loadSpaces();
+        refreshFolders();
+        void loadBinContents();
+        scheduleQueryRefresh("high");
+      },
+      emptyBin: async () => {
+        try {
+          const entries = await listAllBinEntries();
+          reportBinResult("Permanently deleted", await runBinCommands(entries, "purge"));
+        } catch (error) {
+          showErrorToast(error instanceof Error ? error.message : "Could not empty the Bin.");
+        }
+        void loadSpaces();
+        refreshFolders();
         void loadBinContents();
         scheduleQueryRefresh("high");
       },

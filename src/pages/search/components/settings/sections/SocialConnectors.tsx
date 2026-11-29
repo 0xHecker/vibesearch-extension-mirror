@@ -6,6 +6,34 @@ import { showErrorToast, showSuccessToast } from "@src/utils/toast-feedback";
 import { SettingRow, StatusBadge } from "../SettingsPrimitives";
 
 type Platform = "x" | "reddit" | "instagram";
+type AiProcessing = "vibesearch" | "agent";
+
+const AI_CHOICES: { value: AiProcessing; label: string; detail: string }[] = [
+  { value: "vibesearch", label: "VibeSearch AI", detail: "We summarize, tag and read images for you." },
+  { value: "agent", label: "My own AI agent", detail: "Saves are kept as they are; your agent summarizes and tags them through MCP." },
+];
+
+/** Two-way choice of who processes an account's saves. */
+function AiProcessingChoice({ value, onChange, disabled }: { value: AiProcessing; onChange: (value: AiProcessing) => void; disabled?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label="Who processes these saves" className="inline-flex rounded-lg border border-border-neutral-faded p-0.5">
+      {AI_CHOICES.map((choice) => (
+        <button
+          key={choice.value}
+          type="button"
+          role="radio"
+          aria-checked={value === choice.value}
+          title={choice.detail}
+          disabled={disabled}
+          onClick={() => onChange(choice.value)}
+          className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${value === choice.value ? "bg-foreground-neutral text-background-neutral" : "text-foreground-secondary hover:text-foreground-neutral"}`}
+        >
+          {choice.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 interface ConnectorStateView {
   platform: Platform;
@@ -14,6 +42,7 @@ interface ConnectorStateView {
   displayName?: string;
   connected: boolean;
   autoSync: boolean;
+  aiProcessing?: AiProcessing;
   lastSyncAt?: number;
   lastError?: string;
   itemCount: number;
@@ -57,6 +86,9 @@ export function SocialConnectors() {
   const [connectors, setConnectors] = React.useState<ConnectorStateView[]>([]);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [progress, setProgress] = React.useState<Partial<Record<Platform, string>>>({});
+  // Connecting asks first who should process the account's saves.
+  const [choosing, setChoosing] = React.useState<Platform | null>(null);
+  const [choice, setChoice] = React.useState<AiProcessing>("vibesearch");
 
   const refresh = React.useCallback(async () => {
     try {
@@ -124,11 +156,28 @@ export function SocialConnectors() {
     showSuccessToast("Stopping sync…");
   };
 
-  const connect = async (platform: Platform) => {
+  const changeAiProcessing = async (c: ConnectorStateView, aiProcessing: AiProcessing) => {
+    if ((c.aiProcessing ?? "vibesearch") === aiProcessing) return;
+    setBusy(`ai:${c.platform}:${c.accountId}`);
+    try {
+      const res = await bg<{ ok: boolean }>("CONNECTOR_SET_AI_PROCESSING", { platform: c.platform, accountId: c.accountId, aiProcessing });
+      if (res?.ok) {
+        showSuccessToast(aiProcessing === "agent"
+          ? "New saves from this account are left for your own agent."
+          : "New saves from this account are processed by VibeSearch AI.");
+      } else showErrorToast("Couldn't change that. Try again.");
+      await refresh();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const connect = async (platform: Platform, aiProcessing?: AiProcessing) => {
+    setChoosing(null);
     setBusy(`connect:${platform}`);
     let connectedAccountId = "";
     try {
-      const res = await bg<{ ok: boolean; state?: ConnectorStateView; error?: string }>("CONNECTOR_CONNECT", { platform });
+      const res = await bg<{ ok: boolean; state?: ConnectorStateView; error?: string }>("CONNECTOR_CONNECT", { platform, ...(aiProcessing ? { aiProcessing } : {}) });
       if (res?.ok && res.state) {
         connectedAccountId = res.state.accountId;
       } else {
@@ -176,7 +225,7 @@ export function SocialConnectors() {
                 description={syncing ?? hint}
               >
                 <StatusBadge tone="neutral">{syncing ? "Syncing…" : "Not connected"}</StatusBadge>
-                <Button type="button" variant="outline" size="sm" onClick={() => void connect(platform)} disabled={connecting} static={connecting}>
+                <Button type="button" variant="outline" size="sm" onClick={() => { setChoice("vibesearch"); setChoosing(platform); }} disabled={connecting} static={connecting}>
                   {connecting ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
                   Connect
                 </Button>
@@ -209,6 +258,11 @@ export function SocialConnectors() {
                       </>
                     ) : c.connected ? (
                       <>
+                        <AiProcessingChoice
+                          value={c.aiProcessing ?? "vibesearch"}
+                          disabled={busy === `ai:${c.platform}:${c.accountId}`}
+                          onChange={(value) => void changeAiProcessing(c, value)}
+                        />
                         <StatusBadge tone="positive">Connected</StatusBadge>
                         <Button type="button" variant="outline" size="sm" onClick={() => void runSync(c.platform, c.accountId)}>
                           <RefreshCw className="size-4" /> Sync now
@@ -231,10 +285,23 @@ export function SocialConnectors() {
                 );
               })
             )}
+            {choosing === platform && (
+              <div className="mb-3 ml-9 space-y-2 rounded-lg border border-border-neutral-faded p-3">
+                <p className="text-sm font-medium text-foreground-neutral">Who should summarize and tag these saves?</p>
+                <AiProcessingChoice value={choice} onChange={setChoice} />
+                <p className="text-xs text-foreground-secondary">{AI_CHOICES.find((entry) => entry.value === choice)?.detail} You can change this any time.</p>
+                <div className="flex gap-2">
+                  <Button type="button" size="sm" onClick={() => void connect(platform, choice)}>
+                    <Plug className="size-4" /> Connect {label}
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setChoosing(null)}>Cancel</Button>
+                </div>
+              </div>
+            )}
             {accounts.length > 0 && (
               <button
                 type="button"
-                onClick={() => void connect(platform)}
+                onClick={() => { setChoice("vibesearch"); setChoosing(platform); }}
                 disabled={connecting}
                 className="mb-2 ml-9 inline-flex items-center gap-1 text-xs font-medium text-foreground-tertiary transition-colors hover:text-foreground-secondary disabled:opacity-50"
               >

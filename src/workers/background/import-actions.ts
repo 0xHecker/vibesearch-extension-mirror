@@ -67,6 +67,7 @@ const createDraftFromAction = async (
   job: { id: string; label: string },
 ) => {
   const prepared = await prepareImportContent(target, context, tab, job);
+  if (prepared.capture) context = { ...context, capture: prepared.capture };
   const draft: ImportDraft = {
     id: crypto.randomUUID(),
     itemId: prepared.itemId,
@@ -160,6 +161,7 @@ const runImportActionImpl = async (
   sendProcessStatus(job.id, job.label, "processing", "Preparing import...");
 
   const prepared = await prepareImportContent(target, context, tab, job);
+  if (prepared.capture) context = { ...context, capture: prepared.capture };
 
   // Save immediately to the resolved destination so the quick-save stays one
   // click — no action required. When the user didn't pick an explicit folder we
@@ -267,14 +269,25 @@ const runImportActionImpl = async (
     await showBrandedToast(tab, "Saved", savedActions, 4000);
     return;
   }
+  const landedSpace = spaces.find((space) => space.spaceId === spaceId);
+  const landedFolder = landedSpace?.folders.find((folder) => folder.folderId === folderId);
   await showDestinationPickerToast(
     tab,
-    "Saved — move to…?",
+    "Saved",
     spaces,
     "MOVE_SAVED_ITEM",
     {
       itemId: inserted.id,
       primaryUrl: prepared.primaryUrl,
+    },
+    {
+      subtitle: landedFolder
+        ? `In ${landedFolder.folderName} · ${landedSpace?.spaceName}. Pick another folder to move it.`
+        : "Pick a folder to move it.",
+      allowCreate: true,
+      createSpaceId: spaceId,
+      actions: savedActions,
+      dismissAfterMs: 12_000,
     },
   );
 };
@@ -297,16 +310,35 @@ export const runImportAction = async (
 // blocks the original one-click save.
 export const moveSavedItemToFolder = async (
   itemId: string,
-  folderId: string,
+  folderIdOrEmpty: string,
   tab?: chrome.tabs.Tab,
+  newFolder?: { name: string; spaceId: string },
 ): Promise<void> => {
-  if (!itemId || !folderId) return;
+  let folderId = folderIdOrEmpty;
+  if (!itemId || (!folderId && !newFolder?.name.trim())) return;
   try {
+    if (!folderId && newFolder) {
+      // "New folder" in the picker: make it, then move the save into it.
+      const created = await sendForwardedToOffscreen<FolderDocType>({
+        service: "folders",
+        type: "create",
+        payload: {
+          name: newFolder.name.trim().slice(0, 120),
+          userId: "",
+          spaceId: newFolder.spaceId || PUBLIC_SPACE_ID,
+          allowLockedPrivateWrite: true,
+        },
+      });
+      if (!created?.id) throw new Error("Could not create that folder.");
+      folderId = created.id;
+    }
     const moved = await sendForwardedToOffscreen<{ updated: number }>({
       service: "items",
       type: "moveToFolder",
       payload: { itemIds: [itemId], targetFolderId: folderId },
     });
+    // The folder picked becomes a recent one, first in the next picker.
+    await recordFolderToLru(folderId, newFolder?.spaceId || PUBLIC_SPACE_ID);
     scheduleContextMenuRefresh("low");
     await showBrandedToast(
       tab,

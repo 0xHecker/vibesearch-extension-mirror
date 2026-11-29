@@ -59,6 +59,9 @@ export type SidebarHandlers = {
   deleteFolderForever: (id: string, expectedDeletedAt: number) => Promise<void>;
   restoreItemFromBin: (id: string) => Promise<void>;
   deleteItemForever: (id: string, expectedDeletedAt: number) => Promise<void>;
+  restoreBinEntries: (entries: BinEntry[]) => Promise<void>;
+  deleteBinEntriesForever: (entries: BinEntry[]) => Promise<void>;
+  emptyBin: () => Promise<void>;
   reorderSpaceGroups: (orderedIds: string[]) => Promise<void>;
   renameSpaceGroup: (id: string, name: string) => Promise<void>;
   deleteSpaceGroup: (

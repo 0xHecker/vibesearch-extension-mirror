@@ -160,338 +160,378 @@ export type DestinationPickerSpace = {
   folders: Array<{ folderId: string; folderName: string; usedAt: number }>;
 };
 
+export type DestinationPickerAction = {
+  label: string;
+  action: string;
+  payload?: ToastActionPayload;
+};
+
+export type DestinationPickerOptions = {
+  /** Save on its own after this long, unless the person is using the picker. */
+  autoSave?: { timeoutMs: number; targetLabel: string };
+  /** Offer a space with no folders yet; the save makes its first folder. */
+  allowSpaceDirectSave?: boolean;
+  /** Offer "New folder" for what was typed, in `createSpaceId`. */
+  allowCreate?: boolean;
+  createSpaceId?: string;
+  /** A line under the title, e.g. where the item is now. */
+  subtitle?: string;
+  /** Text buttons in the footer (Undo, Open). */
+  actions?: DestinationPickerAction[];
+  /** Close on its own after this long, unless the person is using the picker. */
+  dismissAfterMs?: number;
+};
+
+/**
+ * Where a save goes, chosen on the page: one search box over every folder in
+ * every unlocked space, recent folders first, arrow keys and Enter to pick.
+ * Picking sends `confirmAction` with `{ folderId, spaceId, newFolderName? }`.
+ */
 export const showDestinationPickerToast = async (
   tab: chrome.tabs.Tab | undefined,
   title: string,
   spaces: DestinationPickerSpace[],
   confirmAction: string,
   extraPayload: DestinationActionPayload = {},
-  options: {
-    autoSave?: { timeoutMs: number; targetLabel: string };
-    allowSpaceDirectSave?: boolean;
-  } = {},
+  options: DestinationPickerOptions = {},
 ) => {
   await executeScriptInTab(
     tab,
     (payload: {
       title: string;
-      spaces: Array<{
-        spaceId: string;
-        spaceName: string;
-        folders: Array<{
-          folderId: string;
-          folderName: string;
-          usedAt: number;
-        }>;
-      }>;
+      subtitle: string;
+      spaces: DestinationPickerSpace[];
       confirmAction: string;
       extraPayload: DestinationActionPayload;
       autoSave: { timeoutMs: number; targetLabel: string } | null;
       allowSpaceDirectSave: boolean;
+      allowCreate: boolean;
+      createSpaceId: string;
+      actions: DestinationPickerAction[];
+      dismissAfterMs: number;
     }) => {
       try {
         const TOKENS = {
           bg: "#ffffff",
-          border: "#c6c6c6",
-          accent: "#ff4d4d",
-          accentFaded: "#ffe5e5",
-          text: "#212121",
-          textMuted: "#6b6b6b",
-          rowHover: "#f5f5f5",
-          shadow: "0px 20px 35px rgba(15, 23, 42, 0.18)",
-          radius: "10px",
-          radiusSm: "6px",
+          border: "#d4d4d4",
+          divider: "#ececec",
+          accent: "#e5352f",
+          highlight: "#fdeceb",
+          text: "#1f1f1f",
+          textMuted: "#666666",
           fontSans: '"Neutral Sans", ui-sans-serif, system-ui, sans-serif',
         };
-
         const rootId = "__vibesearch_picker_root__";
-        const existing = document.getElementById(rootId);
-        if (existing) existing.remove();
+        document.getElementById(rootId)?.remove();
 
         const root = document.createElement("div");
         root.id = rootId;
         const shadow = root.attachShadow({ mode: "open" });
+        const style = document.createElement("style");
+        style.textContent = `
+          :host { all: initial; }
+          * { box-sizing: border-box; }
+          .panel { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; width: 340px;
+            max-width: calc(100vw - 32px); max-height: min(460px, calc(100vh - 32px)); display: flex; flex-direction: column;
+            background: ${TOKENS.bg}; color: ${TOKENS.text}; border: 1px solid ${TOKENS.border}; border-radius: 12px;
+            box-shadow: 0 18px 40px rgba(15, 23, 42, 0.18); font: 13px/1.4 ${TOKENS.fontSans}; overflow: hidden;
+            animation: rise 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+          @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+          @media (prefers-reduced-motion: reduce) { .panel { animation: none; } }
+          .head { display: flex; align-items: flex-start; gap: 8px; padding: 12px 12px 8px 14px; }
+          .titles { flex: 1; min-width: 0; }
+          .title { font-weight: 600; }
+          .subtitle { color: ${TOKENS.textMuted}; font-size: 12px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .close { border: 0; background: transparent; color: ${TOKENS.textMuted}; font-size: 18px; line-height: 1;
+            width: 28px; height: 28px; border-radius: 6px; cursor: pointer; flex: none; }
+          .close:hover, .close:focus-visible { background: #f2f2f2; color: ${TOKENS.text}; outline: none; }
+          .search { margin: 0 12px 8px; padding: 8px 10px; border: 1px solid ${TOKENS.border}; border-radius: 8px;
+            font: inherit; color: inherit; background: #fff; width: calc(100% - 24px); outline: none; }
+          .search:focus { border-color: ${TOKENS.accent}; box-shadow: 0 0 0 3px ${TOKENS.highlight}; }
+          .search::placeholder { color: #767676; }
+          .search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+          .list { overflow-y: auto; flex: 1; padding: 0 6px 6px; overscroll-behavior: contain; }
+          .group { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; color: ${TOKENS.textMuted}; }
+          .row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 7px; cursor: pointer; }
+          .row[aria-selected="true"] { background: ${TOKENS.highlight}; }
+          .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .hint { flex: none; max-width: 45%; font-size: 11px; color: ${TOKENS.textMuted}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .create .name { color: ${TOKENS.accent}; font-weight: 600; }
+          .empty { padding: 14px 10px; color: ${TOKENS.textMuted}; }
+          .foot { display: flex; align-items: center; gap: 4px; padding: 6px 8px 8px 8px; border-top: 1px solid ${TOKENS.divider}; }
+          .act { border: 0; background: transparent; color: ${TOKENS.accent}; font: 600 12px ${TOKENS.fontSans}; padding: 5px 8px;
+            border-radius: 6px; cursor: pointer; }
+          .act:hover, .act:focus-visible { background: ${TOKENS.highlight}; outline: none; }
+          .note { margin-left: auto; font-size: 11px; color: ${TOKENS.textMuted}; padding-right: 6px; text-align: right; }
+        `;
+        shadow.appendChild(style);
+
+        type Option = { kind: "folder" | "space" | "create"; label: string; hint: string; folderId: string; spaceId: string; newFolderName?: string };
+        const folders = payload.spaces.flatMap((space) =>
+          space.folders.map((folder) => ({
+            kind: "folder" as const,
+            label: folder.folderName || "Untitled",
+            hint: space.spaceName,
+            folderId: folder.folderId,
+            spaceId: space.spaceId,
+            usedAt: folder.usedAt,
+          })),
+        );
+        const emptySpaces: Option[] = payload.allowSpaceDirectSave
+          ? payload.spaces.filter((space) => space.folders.length === 0).map((space) => ({
+            kind: "space", label: space.spaceName, hint: "makes a folder", folderId: "", spaceId: space.spaceId,
+          }))
+          : [];
+        const createSpace = payload.spaces.find((space) => space.spaceId === payload.createSpaceId) ?? payload.spaces[0];
 
         let closed = false;
-        let countdownTimer: ReturnType<typeof setInterval> | null = null;
-        let onKey: ((event: KeyboardEvent) => void) | null = null;
-        const cleanup = () => {
-          if (countdownTimer !== null) {
-            clearInterval(countdownTimer);
-            countdownTimer = null;
-          }
-          if (onKey) {
-            window.removeEventListener("keydown", onKey, true);
-            onKey = null;
-          }
-        };
+        let timer: ReturnType<typeof setInterval> | null = null;
         const dismiss = () => {
           if (closed) return;
           closed = true;
-          cleanup();
+          if (timer !== null) clearInterval(timer);
+          window.removeEventListener("keydown", onWindowKey, true);
           root.remove();
         };
-        const confirmSave = (
-          folderId: string,
-          spaceId: string,
-          auto: boolean,
-        ) => {
+        const send = (type: string, body: Record<string, unknown> | undefined) => {
+          try {
+            void chrome.runtime.sendMessage({ target: "background", type, payload: body });
+          } catch {}
+        };
+        const choose = (option: Option, auto = false) => {
           if (closed) return;
-          chrome.runtime.sendMessage({
-            target: "background",
-            type: payload.confirmAction,
-            payload: {
-              ...payload.extraPayload,
-              folderId,
-              spaceId,
-              autoSave: auto,
-            },
+          send(payload.confirmAction, {
+            ...payload.extraPayload,
+            folderId: option.folderId,
+            spaceId: option.spaceId,
+            autoSave: auto,
+            ...(option.newFolderName ? { newFolderName: option.newFolderName } : {}),
           });
           dismiss();
         };
 
         const panel = document.createElement("div");
-        Object.assign(panel.style, {
-          position: "fixed",
-          right: "16px",
-          bottom: "16px",
-          zIndex: "2147483647",
-          width: "320px",
-          maxHeight: "420px",
-          display: "flex",
-          flexDirection: "column",
-          background: TOKENS.bg,
-          border: `1px solid ${TOKENS.border}`,
-          borderRadius: TOKENS.radius,
-          boxShadow: TOKENS.shadow,
-          fontFamily: TOKENS.fontSans,
-          color: TOKENS.text,
-          fontSize: "13px",
-          overflow: "hidden",
-          pointerEvents: "auto",
-        });
+        panel.className = "panel";
+        panel.setAttribute("role", "dialog");
+        panel.setAttribute("aria-label", payload.title);
 
-        const header = document.createElement("div");
-        Object.assign(header.style, {
-          padding: "10px 14px",
-          borderBottom: `1px solid ${TOKENS.border}`,
-          fontWeight: "600",
-          fontSize: "13px",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-        });
-        header.textContent = payload.title;
-
+        const head = document.createElement("div");
+        head.className = "head";
+        const titles = document.createElement("div");
+        titles.className = "titles";
+        const titleEl = document.createElement("div");
+        titleEl.className = "title";
+        titleEl.textContent = payload.title;
+        titles.appendChild(titleEl);
+        if (payload.subtitle) {
+          const subtitleEl = document.createElement("div");
+          subtitleEl.className = "subtitle";
+          subtitleEl.textContent = payload.subtitle;
+          subtitleEl.title = payload.subtitle;
+          titles.appendChild(subtitleEl);
+        }
         const closeBtn = document.createElement("button");
         closeBtn.type = "button";
+        closeBtn.className = "close";
         closeBtn.textContent = "×";
-        Object.assign(closeBtn.style, {
-          background: "transparent",
-          border: "none",
-          color: TOKENS.textMuted,
-          fontSize: "18px",
-          cursor: "pointer",
-          padding: "0 4px",
-          lineHeight: "1",
-          fontFamily: TOKENS.fontSans,
-        });
-        closeBtn.addEventListener("click", () => {
-          dismiss();
-        });
-        header.appendChild(closeBtn);
-        panel.appendChild(header);
+        closeBtn.setAttribute("aria-label", "Close");
+        closeBtn.addEventListener("click", dismiss);
+        head.append(titles, closeBtn);
 
-        const listScroll = document.createElement("div");
-        Object.assign(listScroll.style, {
-          overflowY: "auto",
-          flex: "1",
-          padding: "4px 0",
-        });
+        const search = document.createElement("input");
+        search.className = "search";
+        search.type = "search";
+        search.placeholder = folders.length ? "Search folders" : "Name a new folder";
+        search.setAttribute("aria-label", "Search folders");
+        search.setAttribute("role", "combobox");
+        search.setAttribute("aria-expanded", "true");
+        search.setAttribute("aria-controls", "vs-folder-list");
+        search.autocomplete = "off";
+        search.spellcheck = false;
 
-        const renderRow = (
-          label: string,
-          onClick: () => void,
-          opts: {
-            indent?: boolean;
-            muted?: boolean;
-            bold?: boolean;
-            chevron?: boolean;
-          } = {},
-        ) => {
+        const list = document.createElement("div");
+        list.className = "list";
+        list.id = "vs-folder-list";
+        list.setAttribute("role", "listbox");
+
+        let options: Option[] = [];
+        let active = 0;
+        const rows: HTMLElement[] = [];
+        const setActive = (index: number, scroll = true) => {
+          if (!options.length) return;
+          active = (index + options.length) % options.length;
+          rows.forEach((row, i) => row.setAttribute("aria-selected", i === active ? "true" : "false"));
+          const row = rows[active];
+          if (row) {
+            search.setAttribute("aria-activedescendant", row.id);
+            if (scroll) row.scrollIntoView({ block: "nearest" });
+          }
+        };
+        const addGroup = (label: string) => {
+          const group = document.createElement("div");
+          group.className = "group";
+          group.textContent = label;
+          group.setAttribute("role", "presentation");
+          list.appendChild(group);
+        };
+        const addRow = (option: Option) => {
+          const index = options.length;
+          options.push(option);
           const row = document.createElement("div");
-          Object.assign(row.style, {
-            padding: "8px 14px",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            paddingLeft: opts.indent ? "28px" : "14px",
-            color: opts.muted ? TOKENS.textMuted : TOKENS.text,
-            fontWeight: opts.bold ? "600" : "400",
-            fontSize: "13px",
-            transition: "background 120ms",
-            fontFamily: TOKENS.fontSans,
-          });
-          row.textContent = label;
-          row.addEventListener("mouseenter", () => {
-            row.style.background = TOKENS.rowHover;
-          });
-          row.addEventListener("mouseleave", () => {
-            row.style.background = "transparent";
-          });
-          row.addEventListener("click", onClick);
-          return row;
-        };
-
-        const addHint = (row: HTMLElement, text: string) => {
+          row.className = option.kind === "create" ? "row create" : "row";
+          row.id = `vs-folder-${index}`;
+          row.setAttribute("role", "option");
+          const name = document.createElement("span");
+          name.className = "name";
+          name.textContent = option.label;
           const hint = document.createElement("span");
-          hint.textContent = text;
-          Object.assign(hint.style, {
-            marginLeft: "auto",
-            fontSize: "11px",
-            fontWeight: "400",
-            color: TOKENS.textMuted,
-          });
-          row.appendChild(hint);
+          hint.className = "hint";
+          hint.textContent = option.hint;
+          row.append(name, hint);
+          row.addEventListener("mousemove", () => { if (active !== index) setActive(index, false); });
+          row.addEventListener("mousedown", (event) => event.preventDefault());
+          row.addEventListener("click", () => choose(option));
+          rows.push(row);
+          list.appendChild(row);
+        };
+        const normalize = (value: string) => value.toLocaleLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
+        const render = () => {
+          list.textContent = "";
+          options = [];
+          rows.length = 0;
+          const query = search.value.trim();
+          const q = normalize(query);
+          if (!q) {
+            const recent = folders.filter((folder) => folder.usedAt > 0).sort((a, b) => b.usedAt - a.usedAt).slice(0, 5);
+            const recentIds = new Set(recent.map((folder) => folder.folderId));
+            if (recent.length) {
+              addGroup("Recent");
+              recent.forEach(addRow);
+            }
+            for (const space of payload.spaces) {
+              const rest = folders.filter((folder) => folder.spaceId === space.spaceId && !recentIds.has(folder.folderId))
+                .sort((a, b) => a.label.localeCompare(b.label));
+              if (!rest.length) continue;
+              addGroup(space.spaceName);
+              rest.forEach((folder) => addRow({ ...folder, hint: "" }));
+            }
+            if (emptySpaces.length) {
+              addGroup("Spaces without folders");
+              emptySpaces.forEach(addRow);
+            }
+          } else {
+            const scored = folders.flatMap((folder) => {
+              const name = normalize(folder.label);
+              const space = normalize(folder.hint);
+              const score = name === q ? 0 : name.startsWith(q) ? 1 : name.split(/[\s·/_-]+/).some((word) => word.startsWith(q)) ? 2
+                : name.includes(q) ? 3 : space.includes(q) ? 4 : -1;
+              return score < 0 ? [] : [{ folder, score }];
+            }).sort((a, b) => a.score - b.score || b.folder.usedAt - a.folder.usedAt || a.folder.label.localeCompare(b.folder.label));
+            scored.forEach(({ folder }) => addRow(folder));
+            emptySpaces.filter((space) => normalize(space.label).includes(q)).forEach(addRow);
+            const exact = folders.some((folder) => normalize(folder.label) === q && folder.spaceId === createSpace?.spaceId);
+            if (payload.allowCreate && createSpace && !exact) {
+              addRow({ kind: "create", label: `New folder “${query.slice(0, 80)}”`, hint: createSpace.spaceName, folderId: "", spaceId: createSpace.spaceId, newFolderName: query.slice(0, 120) });
+            }
+            if (!options.length) {
+              const empty = document.createElement("div");
+              empty.className = "empty";
+              empty.textContent = `No folder matches “${query.slice(0, 60)}”.`;
+              list.appendChild(empty);
+            }
+          }
+          setActive(0, false);
+          list.scrollTop = 0;
         };
 
-        for (const space of payload.spaces) {
-          const spaceLabel = `space-${space.spaceName}`;
-          const sortedFolders = [...space.folders].sort(
-            (a, b) => b.usedAt - a.usedAt,
-          );
-
-          // A space with no groups can't be expanded into folder rows. Instead of
-          // leaving an inert row that looks "stuck", make it directly saveable
-          // (screenshot picker) or show it as non-actionable.
-          if (sortedFolders.length === 0) {
-            if (payload.allowSpaceDirectSave) {
-              const spaceRow = renderRow(
-                spaceLabel,
-                () => confirmSave("", space.spaceId, false),
-                { bold: true },
-              );
-              addHint(spaceRow, "save here");
-              listScroll.appendChild(spaceRow);
-            } else {
-              const spaceRow = renderRow(spaceLabel, () => {}, {
-                bold: true,
-                muted: true,
-              });
-              spaceRow.style.cursor = "default";
-              addHint(spaceRow, "no groups");
-              listScroll.appendChild(spaceRow);
-            }
-            continue;
-          }
-
-          let expanded = false;
-          const folderRows: HTMLElement[] = [];
-
-          const spaceRow = renderRow(
-            spaceLabel,
-            () => {
-              expanded = !expanded;
-              for (const fr of folderRows) {
-                fr.style.display = expanded ? "flex" : "none";
-              }
-            },
-            { bold: true, chevron: true },
-          );
-
-          const chevron = document.createElement("span");
-          chevron.textContent = "›";
-          Object.assign(chevron.style, {
-            fontSize: "14px",
-            color: TOKENS.textMuted,
-            transition: "transform 150ms",
-          });
-          spaceRow.insertBefore(chevron, spaceRow.firstChild!);
-
-          listScroll.appendChild(spaceRow);
-
-          for (const folder of sortedFolders) {
-            const folderRow = renderRow(
-              folder.folderName || "Untitled",
-              () => confirmSave(folder.folderId, space.spaceId, false),
-              { indent: true, muted: false },
-            );
-            folderRow.style.display = "none";
-            folderRows.push(folderRow);
-            listScroll.appendChild(folderRow);
-          }
+        // Keys typed here are the picker's: a page must not act on them (X and YouTube bind single letters).
+        for (const type of ["keydown", "keyup", "keypress"]) {
+          search.addEventListener(type, (event) => event.stopPropagation());
         }
+        search.addEventListener("keydown", (event) => {
+          interacted();
+          if (event.key === "ArrowDown") { event.preventDefault(); setActive(active + 1); }
+          else if (event.key === "ArrowUp") { event.preventDefault(); setActive(active - 1); }
+          else if (event.key === "Enter") { event.preventDefault(); const option = options[active]; if (option) choose(option); }
+          else if (event.key === "Escape") { event.preventDefault(); dismiss(); }
+        });
+        search.addEventListener("input", () => { interacted(); render(); });
 
-        panel.appendChild(listScroll);
+        panel.append(head, search, list);
 
-        if (payload.autoSave) {
-          const autoSave = payload.autoSave;
-          const footer = document.createElement("div");
-          Object.assign(footer.style, {
-            padding: "8px 14px",
-            borderTop: `1px solid ${TOKENS.border}`,
-            fontSize: "12px",
-            color: TOKENS.textMuted,
-            fontFamily: TOKENS.fontSans,
-          });
-          panel.appendChild(footer);
+        const foot = document.createElement("div");
+        foot.className = "foot";
+        for (const action of payload.actions) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "act";
+          button.textContent = action.label;
+          button.addEventListener("click", () => { send(action.action, action.payload); dismiss(); });
+          foot.appendChild(button);
+        }
+        const note = document.createElement("div");
+        note.className = "note";
+        note.setAttribute("aria-live", "polite");
+        foot.appendChild(note);
+        if (payload.actions.length || payload.autoSave) panel.appendChild(foot);
 
-          let remainingMs = autoSave.timeoutMs;
-          let paused = false;
-          let lastTick = Date.now();
-          const secondsLeft = () => Math.max(0, Math.ceil(remainingMs / 1000));
-          const renderFooter = () => {
-            footer.textContent = paused
-              ? `Paused. Move away to resume saving to ${autoSave.targetLabel}.`
-              : `Auto-saving to ${autoSave.targetLabel} in ${secondsLeft()}s. Hover to pause.`;
+        // A countdown runs only while the person isn't using the picker. The search box
+        // is focused on open, so focus alone is not use: a key press or the pointer is.
+        let engaged = false;
+        let touched = false;
+        const interacted = () => { touched = true; };
+        panel.addEventListener("pointerenter", () => { engaged = true; });
+        panel.addEventListener("pointerleave", () => { engaged = false; });
+        panel.addEventListener("keydown", interacted);
+        const deadline = payload.autoSave?.timeoutMs ?? payload.dismissAfterMs;
+        if (deadline > 0) {
+          let remaining = deadline;
+          let last = Date.now();
+          const paint = () => {
+            if (!payload.autoSave) { note.textContent = ""; return; }
+            note.textContent = engaged || touched
+              ? "Pick a folder"
+              : `Saving to ${payload.autoSave.targetLabel} in ${Math.max(0, Math.ceil(remaining / 1000))}s`;
           };
-          renderFooter();
-
-          countdownTimer = setInterval(() => {
+          paint();
+          timer = setInterval(() => {
             const now = Date.now();
-            const delta = now - lastTick;
-            lastTick = now;
-            if (!paused) {
-              remainingMs -= delta;
-              if (remainingMs <= 0) {
-                // No explicit choice within the window: save to the recent/LRU
-                // folder (empty folderId + spaceId routes through preferLru).
-                confirmSave("", "", true);
-                return;
-              }
+            if (!engaged && !touched) remaining -= now - last;
+            last = now;
+            if (remaining <= 0) {
+              // No choice made: a screenshot goes to its usual folder; a saved item just stays put.
+              if (payload.autoSave) choose({ kind: "folder", label: "", hint: "", folderId: "", spaceId: "" }, true);
+              else dismiss();
+              return;
             }
-            renderFooter();
+            paint();
           }, 200);
-
-          panel.addEventListener("mouseenter", () => {
-            paused = true;
-            renderFooter();
-          });
-          panel.addEventListener("mouseleave", () => {
-            paused = false;
-            lastTick = Date.now();
-            renderFooter();
-          });
         }
 
+        const onWindowKey = (event: KeyboardEvent) => {
+          if (event.key === "Escape" && !closed) dismiss();
+        };
+        window.addEventListener("keydown", onWindowKey, true);
+
+        render();
         shadow.appendChild(panel);
         document.documentElement.appendChild(root);
-
-        onKey = (event: KeyboardEvent) => {
-          if (event.key === "Escape") dismiss();
-        };
-        window.addEventListener("keydown", onKey, true);
+        search.focus({ preventScroll: true });
       } catch {}
     },
     [
       {
         title,
+        subtitle: options.subtitle ?? "",
         spaces,
         confirmAction,
         extraPayload,
         autoSave: options.autoSave ?? null,
         allowSpaceDirectSave: options.allowSpaceDirectSave === true,
+        allowCreate: options.allowCreate === true,
+        createSpaceId: options.createSpaceId ?? "",
+        actions: options.actions ?? [],
+        dismissAfterMs: options.dismissAfterMs ?? 0,
       },
     ],
   );

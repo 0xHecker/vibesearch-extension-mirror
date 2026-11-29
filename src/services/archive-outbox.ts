@@ -8,7 +8,8 @@ import { isServerCapturableArchiveUrl } from "./archive-resource-url";
 export const ARCHIVE_OUTBOX_STORAGE_KEY = "vibesearch:archiveOutbox:v1";
 export const ARCHIVE_OUTBOX_ALARM_NAME = "archive-outbox-alarm";
 export const ARCHIVE_OUTBOX_DIRECTORY = "archive-outbox-v1";
-export const ARCHIVE_OUTBOX_MAX_FILE_BYTES = 24 * 1024 * 1024;
+/** Matches the capture limit and the server's MAX_EXTENSION_ARCHIVE_BYTES, so a finished capture is never discarded. */
+export const ARCHIVE_OUTBOX_MAX_FILE_BYTES = 40 * 1024 * 1024;
 export const ARCHIVE_OUTBOX_MAX_DISK_BYTES = 256 * 1024 * 1024;
 export const ARCHIVE_OUTBOX_MAX_JOBS = 20_000;
 export const ARCHIVE_OUTBOX_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;

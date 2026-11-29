@@ -11,10 +11,11 @@
  *  • **scheduler** via chrome.alarms.
  */
 import { saveConnectorItemsLocally } from "./local-save";
+import { readCloudAccount, reportAccountChange } from "./cloud-accounts";
 import { xConnector } from "./x-bookmarks";
 import { redditConnector } from "./reddit-saved";
 import { instagramConnector } from "./instagram-saved";
-import { connectorKey, type ConnectorModule, type ConnectorPlatform, type ConnectorState } from "./types";
+import { connectorKey, type AiProcessing, type ConnectorModule, type ConnectorPlatform, type ConnectorState } from "./types";
 
 export const CONNECTOR_MODULES: Record<ConnectorPlatform, ConnectorModule> = {
   x: xConnector,
@@ -59,7 +60,10 @@ export async function listConnectors(): Promise<ConnectorState[]> {
 }
 
 /** Turn the switch ON for the platform's currently logged-in account. */
-export async function connect(platform: ConnectorPlatform): Promise<ConnectorState> {
+export async function connect(
+  platform: ConnectorPlatform,
+  aiProcessing?: AiProcessing,
+): Promise<ConnectorState> {
   const mod = CONNECTOR_MODULES[platform];
   const account = await mod.detectAccount();
   if (!account) {
@@ -68,6 +72,7 @@ export async function connect(platform: ConnectorPlatform): Promise<ConnectorSta
   const map = await loadStates();
   const key = connectorKey(platform, account.accountId);
   const prev = map[key];
+  const now = Date.now();
   for (const existing of Object.values(map)) {
     if (existing.platform === platform && existing.accountId !== account.accountId) {
       existing.connected = false;
@@ -82,6 +87,13 @@ export async function connect(platform: ConnectorPlatform): Promise<ConnectorSta
     displayName: account.displayName,
     connected: true,
     autoSync: prev?.autoSync ?? true,
+    aiProcessing: aiProcessing ?? prev?.aiProcessing ?? "vibesearch",
+    aiProcessingSetAt: aiProcessing ? now : prev?.aiProcessingSetAt ?? now,
+    connectedAt: now,
+    // Reported below; until they land the next sync retries.
+    reconnectPending: true,
+    // A choice made on the web since stays unless this connect picked a different one.
+    aiChoicePending: !prev || (aiProcessing !== undefined && aiProcessing !== prev.aiProcessing) || prev.aiChoicePending === true,
     cloudUserId: prev?.cloudUserId,
     cloudCheckpoints: prev?.cloudCheckpoints,
     sinceId: prev?.sinceId,
@@ -93,7 +105,31 @@ export async function connect(platform: ConnectorPlatform): Promise<ConnectorSta
     itemCount: prev?.itemCount ?? 0,
   };
   await saveStates(map);
-  return map[key];
+  await reportPendingAccountChanges(platform, account.accountId);
+  return (await loadStates())[key] ?? map[key];
+}
+
+/**
+ * Send the cloud what changed here and has not landed yet: a reconnect (which
+ * lifts a disconnect made on the web) and the AI choice. Re-reads the state
+ * after the request so a change made meanwhile is not overwritten.
+ */
+async function reportPendingAccountChanges(platform: ConnectorPlatform, accountId: string): Promise<void> {
+  const key = connectorKey(platform, accountId);
+  const state = (await loadStates())[key];
+  if (!state || (!state.reconnectPending && !state.aiChoicePending)) return;
+  const aiProcessing = state.aiProcessing ?? "vibesearch";
+  const landed = await reportAccountChange(`${platform}:${accountId}`, {
+    ...(state.aiChoicePending ? { aiProcessing } : {}),
+    ...(state.reconnectPending ? { connected: true as const, handle: state.handle } : {}),
+  });
+  if (!landed) return;
+  const map = await loadStates();
+  const current = map[key];
+  if (!current) return;
+  if (state.reconnectPending && current.connectedAt === state.connectedAt) current.reconnectPending = false;
+  if (state.aiChoicePending && current.aiProcessing === aiProcessing) current.aiChoicePending = false;
+  await saveStates(map);
 }
 
 /** Turn the switch OFF (keeps the cursor/history for a later reconnect). */
@@ -104,6 +140,23 @@ export async function disconnect(platform: ConnectorPlatform, accountId: string)
     map[key].connected = false;
     map[key].autoSync = false;
     await saveStates(map);
+  }
+}
+
+/** Change who processes this account's saves; new saves follow it, the web applies it to earlier ones. */
+export async function setAiProcessing(
+  platform: ConnectorPlatform,
+  accountId: string,
+  aiProcessing: AiProcessing,
+): Promise<void> {
+  const map = await loadStates();
+  const key = connectorKey(platform, accountId);
+  if (map[key]) {
+    map[key].aiProcessing = aiProcessing;
+    map[key].aiProcessingSetAt = Date.now();
+    map[key].aiChoicePending = true;
+    await saveStates(map);
+    await reportPendingAccountChanges(platform, accountId);
   }
 }
 
@@ -197,6 +250,39 @@ async function runConnectorSync(
   cancelRequested.delete(platform); // fresh run
   const shouldCancel = () => cancelRequested.has(platform);
 
+  const cloud = await readCloudAccount(`${platform}:${accountId}`);
+  if (cloud) {
+    // A reconnect the cloud has recorded clears its disconnect, so a disconnect it
+    // still shows came later, from the web or mobile app. Only a reconnect that never
+    // reached the cloud has to be weighed against it by time.
+    const disconnectedThere = state.reconnectPending
+      ? cloud.disconnectedAt > (state.connectedAt ?? 0)
+      : cloud.disconnectedAt > 0;
+    if (disconnectedThere) {
+      state.connected = false;
+      state.autoSync = false;
+      state.reconnectPending = false;
+      state.lastError = "Disconnected in the VibeSearch app. Connect again to resume importing.";
+      await saveStates(map);
+      onProgress?.(state.lastError);
+      return { ...base, error: state.lastError };
+    }
+    // A choice made on the web or mobile app since: follow it here too.
+    if (!state.aiChoicePending && cloud.aiProcessing && cloud.aiProcessing !== state.aiProcessing) {
+      state.aiProcessing = cloud.aiProcessing;
+      state.aiProcessingSetAt = Date.now();
+      await saveStates(map);
+    }
+    if (state.reconnectPending || state.aiChoicePending) {
+      await reportPendingAccountChanges(platform, accountId);
+      const fresh = (await loadStates())[key];
+      if (fresh) {
+        state.reconnectPending = fresh.reconnectPending;
+        state.aiChoicePending = fresh.aiChoicePending;
+      }
+    }
+  }
+
   try {
     onProgress?.(`Reading your ${label} saved items…`);
     const { items, newestId, nextCursor, complete } = await CONNECTOR_MODULES[platform].fetchSaved({
@@ -232,7 +318,22 @@ async function runConnectorSync(
       return { ...base, fetched: 0, cancelled, hasMore: !complete };
     }
     onProgress?.(`Found ${items.length} new item${items.length === 1 ? "" : "s"} — saving to your library…`);
-    const saved = await saveConnectorItemsLocally(platform, items, { shouldCancel });
+    // Every save records the account it came from and who processes it.
+    const stamped = items.map((item) => ({
+      ...item,
+      fields: {
+        ...(item.fields ?? { externalId: item.externalId, connector: platform }),
+        importAccount: `${platform}:${state.accountId}`,
+        importAccountHandle: state.handle,
+        aiProcessing: state.aiProcessing ?? "vibesearch",
+        ...(state.aiProcessingSetAt ? { aiProcessingSetAt: state.aiProcessingSetAt } : {}),
+        ...(state.connectedAt ? { importConnectedAt: state.connectedAt } : {}),
+      },
+    }));
+    const saved = await saveConnectorItemsLocally(platform, stamped, {
+      shouldCancel,
+      account: { accountId: state.accountId, handle: state.handle },
+    });
     const cancelled = shouldCancel();
     cancelRequested.delete(platform);
     const batchCommitted = shouldAdvanceConnectorCursor({

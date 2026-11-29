@@ -685,7 +685,7 @@ const TabGroupContent = ({
             <DotIcon size={20} />
           </div>
 
-          <span className="text-foreground-secondary text-xs">{items.length} tabs</span>
+          <span className="text-foreground-secondary text-xs">{items.length === 1 ? "1 tab" : `${items.length} tabs`}</span>
 
           <div className="text-foreground-tertiary">
             <DotIcon size={20} />

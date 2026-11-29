@@ -52,6 +52,7 @@ export type AddItemToFolderPayload = {
   likes?: number;
   upvotes?: number;
   media?: ItemDocType["media"];
+  fields?: ItemDocType["fields"];
   ocrText?: string;
   ocrStatus?: ItemDocType["ocrStatus"];
   ocrConfidence?: number | null;
@@ -234,6 +235,7 @@ function buildNewItem(
   if (payload.likes !== undefined) item.likes = payload.likes;
   if (payload.upvotes !== undefined) item.upvotes = payload.upvotes;
   if (payload.media !== undefined) item.media = payload.media;
+  if (payload.fields !== undefined) item.fields = payload.fields;
   if (payload.ocrText !== undefined) item.ocrText = payload.ocrText;
   if (payload.ocrConfidence !== undefined) item.ocrConfidence = payload.ocrConfidence;
   if (payload.ocrLineCount !== undefined) item.ocrLineCount = payload.ocrLineCount;

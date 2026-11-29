@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { OcrSandboxClient, OcrService } from "@src/services/ocr.service";
+import { EXTENSION_POLICY_KEY } from "@src/services/extension-policy";
 
 test("OcrSandboxClient removes its iframe and listener when released", async () => {
   const runtime = globalThis as typeof globalThis & {
@@ -12,6 +13,7 @@ test("OcrSandboxClient removes its iframe and listener when released", async () 
   const previousChrome = runtime.chrome;
 
   const listeners = new Set<EventListenerOrEventListenerObject>();
+  const frameAppended = Promise.withResolvers<void>();
   let appended = 0;
   let removed = 0;
   const frame = {
@@ -39,11 +41,19 @@ test("OcrSandboxClient removes its iframe and listener when released", async () 
     body: {
       appendChild() {
         appended += 1;
+        frameAppended.resolve();
         return frame;
       },
     },
   } as unknown as Document;
   runtime.chrome = {
+    storage: {
+      local: {
+        get: async () => ({
+          [EXTENSION_POLICY_KEY]: { version: 1, mode: "legacy-browser", legacyCloudEnabled: true },
+        }),
+      },
+    },
     runtime: {
       getURL: (path: string) => `chrome-extension://test/${path}`,
     },
@@ -52,6 +62,7 @@ test("OcrSandboxClient removes its iframe and listener when released", async () 
   try {
     const client = new OcrSandboxClient(async () => new Response());
     const preparing = client.prepare();
+    await frameAppended.promise;
 
     expect(appended).toBe(1);
     expect(listeners.size).toBe(1);

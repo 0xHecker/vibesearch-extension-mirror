@@ -30,7 +30,7 @@ export class ConnectorCloudAuthError extends Error {
   }
 }
 
-const resolveConnectorApiBase = async (): Promise<string> => {
+export const resolveConnectorApiBase = async (): Promise<string> => {
   try {
     const row = await chrome.storage.local.get(CLOUD_SYNC_API_BASE_KEY);
     const configured = jsonString(row?.[CLOUD_SYNC_API_BASE_KEY])?.trim().replace(/\/+$/, "") ?? "";
@@ -147,6 +147,18 @@ export interface CapturedItemFields {
   location?: string;
   originalAudio?: string;
   mediaKind?: string;
+  /** `platform:accountId` of the connected account the save was read from. */
+  importAccount?: string;
+  importAccountHandle?: string;
+  /** The platform folder or collection it was saved in, when the platform has them. */
+  importFolderId?: string;
+  importFolderName?: string;
+  /** Who writes summaries and tags: VibeSearch's AI, or the user's own agent through MCP. */
+  aiProcessing?: "vibesearch" | "agent";
+  /** When the owner last chose who processes this account's saves. */
+  aiProcessingSetAt?: number;
+  /** When this account was last connected; saves from before a cloud disconnect stay out. */
+  importConnectedAt?: number;
 }
 
 export interface CapturedSocialMetadata {

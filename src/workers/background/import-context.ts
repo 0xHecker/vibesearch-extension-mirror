@@ -1,4 +1,5 @@
 import type { ItemDocType } from "@src/schemas/item_schema";
+import { PAGE_POST_CAPTURE_MESSAGE, parsePageCapture, type PageCapture } from "@src/common/page-capture";
 import { uploadRemoteMediaToR2 } from "@src/services/media-storage";
 import type {
   ExtractedContent,
@@ -79,10 +80,12 @@ export const rememberHoverSaveTarget = (
   tabId: number,
   url: string,
   title?: string,
+  capture?: PageCapture | null,
 ): void => {
   hoverSaveTargetsByTab.set(tabId, {
     url,
     title: title ? trimText(title.trim(), 160) : undefined,
+    ...(capture ? { capture } : {}),
     capturedAt: Date.now(),
   });
 };
@@ -113,8 +116,31 @@ export const collectContext = (
     tabUrl: normalizeHttpUrl(tab?.url || null),
     tabTitle: hoverTarget?.title || (tab?.title || "").trim(),
     tabFavIconUrl: normalizeIconUrl(tab?.favIconUrl || null),
+    ...(hoverTarget?.capture ? { capture: hoverTarget.capture } : {}),
     capturedAt: Date.now(),
   };
+};
+
+/**
+ * The post the tab is showing, read by its content script (null on any other
+ * page), or `known` with whatever the page cut short filled in.
+ */
+export const capturePagePost = async (
+  tab: chrome.tabs.Tab | undefined,
+  known?: PageCapture,
+): Promise<PageCapture | null> => {
+  if (tab?.id === undefined) return null;
+  try {
+    const response: unknown = await chrome.tabs.sendMessage(tab.id, {
+      type: PAGE_POST_CAPTURE_MESSAGE,
+      ...(known ? { capture: known } : {}),
+    });
+    const capture = response && typeof response === "object" ? (response as { capture?: unknown }).capture : undefined;
+    return parsePageCapture(capture);
+  } catch {
+    // No content script here (a browser page, or one opened before install).
+    return null;
+  }
 };
 export const collectContextFromTab = (
   tab?: chrome.tabs.Tab,
@@ -505,7 +531,21 @@ export const extractContentFromPage = async (
           document.querySelector("h1")?.textContent?.trim() ||
           document.title ||
           "Saved page";
-        const description = getMeta("description");
+        // Pages without a meta description (Wikipedia, many docs) still describe
+        // themselves in their first real paragraph; without it the save is a bare title.
+        const leadParagraph = (): string | null => {
+          const roots = ["main", "article", "[role=main]", "#content", "body"];
+          for (const selector of roots) {
+            const root = document.querySelector(selector);
+            if (!root) continue;
+            for (const p of Array.from(root.querySelectorAll("p")).slice(0, 40)) {
+              const value = (p.textContent || "").replace(/\[\d+\]/g, "").replace(/\s+/g, " ").trim();
+              if (value.length >= 80) return value;
+            }
+          }
+          return null;
+        };
+        const description = getMeta("description") || leadParagraph();
         const thumbnailUrl = resolveUrl(getMeta("image"));
         const author = getMeta("author");
 

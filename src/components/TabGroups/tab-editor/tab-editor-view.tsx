@@ -1,3 +1,4 @@
+import { itemOpenUrl } from "../../../utils/item-open-url";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   Star,
@@ -249,7 +250,7 @@ export function TabEditorView({
                   onClick={(e) => {
                     e.preventDefault();
                     try {
-                      chrome.tabs.create({ url: item.url, active: true });
+                      chrome.tabs.create({ url: itemOpenUrl(item), active: true });
                     } catch (openErr) {
                       console.error("Failed to open tab from editor", openErr);
                     }

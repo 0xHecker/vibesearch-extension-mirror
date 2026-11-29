@@ -553,6 +553,8 @@ export async function queueMissingCloudArchives(
     if (Date.now() - checkedAt < ARCHIVE_BACKFILL_INTERVAL_MS) return undefined;
   }
   try {
+    // Signed out there is nothing to compare against; don't start the throttle clock.
+    if (!(await getArchiveCloudConnection()).token) return undefined;
     const result = await queueMissingArchives({
       cachedItemIds: async () => (await archiveCache.list()).map((entry) => entry.itemId),
       queuedItemIds: async () => (await archiveOutbox.list()).map((job) => job.itemId),

@@ -1,122 +1,132 @@
-# Vibesearch — Privacy Policy
+# Vibesearch privacy policy
 
-_Last updated: 2026-08-09 · Applies to: Vibesearch browser extension (Chrome & Firefox)_
+_Last updated: 2026-11-29. Applies to the Vibesearch browser extension for Chrome, Brave and Firefox._
 
-> This document describes how the Vibesearch browser extension handles your data. It is written
-> to be accurate to what the software actually does. It is not legal advice — review and adapt it
-> (and the contact details below) before publishing.
+> Owner note: this policy describes what version 1.4.6 of the software does. It is not legal advice.
+> Read it once more before you publish it. The hosted copy is at https://vibesearch.app/privacy.
 
 ## Summary
 
-Vibesearch is **local-first**: the extension keeps its own local library, search index, and AI
-vectors, and core search works without an account. When cloud sync is connected, library changes
-and offline page previews are sent to the Vibesearch API so they can appear on your other devices.
-URLs also leave the browser for link previews, and saved media may be uploaded for durability.
-Sharing, Google backup, Notion export, and GitHub import are user-initiated features. Vibesearch shows **no ads**
-and uses **no third-party analytics or behavioral tracking**.
+Vibesearch keeps your library in your browser. The library, the search index and the AI model
+that understands your text all live on your device. Search runs on your device, so Vibesearch
+never receives what you search for. You do not need an account to use the extension.
+
+Some features send data to Vibesearch or to another service. The table below lists each one.
+Vibesearch shows no ads, uses no third-party analytics and does not sell your data.
 
 ## What stays on your device
 
-Stored locally in your browser (IndexedDB and the Origin Private File System):
+The extension stores these in your browser (IndexedDB and the Origin Private File System):
 
-- Your saved items, folders, spaces, space groups, and tags. These are also sent to the
-  Vibesearch API after cloud sync is connected.
-- The search index and all embedding vectors.
-- Your settings and preferences.
-- Your search history (which you can clear at any time).
-- Credentials you enter (a GitHub token; cached Google sign-in; Notion OAuth tokens) are stored locally on your
-  device only.
+- Your saves, folders, spaces, tab groups and tags.
+- The search index and the AI vectors for every save.
+- Your settings and your search history. You can clear the history at any time.
+- Tokens for the services you connect: a GitHub token, Google and Notion sign-in tokens, and
+  your Vibesearch account session.
 
-**Extension search runs entirely on your device.** Your query is converted to an embedding
-locally and matched against your local index. The extension does not transmit search queries.
+The text in your screenshots and images is read on your device (Chrome and Brave only). The
+extension never sends an image to a server to read its text.
 
-## What is sent off your device, and why
+## What leaves your device
 
 | Data | Sent to | Why | When |
 | --- | --- | --- | --- |
-| The URL of a page/link you save | Vibesearch metadata service (`metadata-worker.watermelons.workers.dev`) | To fetch the page's title, description, and preview image (a "link unfurl") | When you save a link, or import bookmarks/stars |
-| Saved items, folders, spaces, tags, relationships, and deletion records | Vibesearch API (`api.vibesearch.app`) | To sync the library across Vibesearch clients and keep a durable cloud copy | After cloud sync is connected; queued local changes resume automatically on startup, reconnect, and scheduled sync |
-| The rendered HTML snapshot of a saved web page | Vibesearch API and Cloudflare R2 | To sanitize and store an offline page preview for web and mobile | For a saved page after cloud sync is connected; capture may include visible rendered page content, so do not save a sensitive page unless you want that snapshot synced |
-| Images & screenshots you save | Vibesearch media storage (`bucket.vibesearch.app`, Cloudflare R2) | So saved media survives local cache clears and can be shared/backed up | After you save an image or screenshot |
-| Model download requests (no personal data) | Vibesearch model host (`metadata-worker.watermelons.workers.dev`) | To download the embedding model, plus the OCR model on Chrome/Brave, then cache them locally | First run / when models update |
-| A snapshot of the space/folder/items you choose to share | Vibesearch share service (`share-worker.watermelons.workers.dev` / `share.vibesearch.app`) | To create a shareable link | Only when you create a share |
-| A backup snapshot of your library | **Your own Google Drive** (one Vibesearch JSON file) | To back up and restore your library | Only if you connect Google and run a backup |
-| Item titles, links, space/folder names, tags, favorite state, timestamps, and a bounded text excerpt | **Your own Notion workspace** (`api.notion.com`) | To create a private, readable catalog page | Only when you connect Notion and run an export |
-| Read request for your starred repositories | GitHub (`api.github.com`) using your token | To import your GitHub stars | Only when you import GitHub stars |
+| The URL of a link or page you save | Vibesearch preview service | To get the title, description and preview image | Each time you save a link, or import bookmarks, stars or posts |
+| Images and screenshots you save | Vibesearch media storage (Cloudflare R2) | So saved media survives a cleared browser cache and can be shared | After you save them, unless you use local-only mode |
+| AI model files (no personal data) | Vibesearch model host | To download the search model and the text-reading model once, then keep them on your device | First run, and when a model changes |
+| Your saves, folders, spaces, tags and deletions | Your Vibesearch account (`api.vibesearch.app`) | To show your library in the Vibesearch web and mobile apps | Only after you sign in and turn on cloud sync |
+| A copy of the rendered page you save | Your Vibesearch account | To show an offline copy of the page on web and mobile | Only with cloud sync on. The copy can contain anything visible on that page, so do not save a private page you do not want synced |
+| The saves you choose to share | Vibesearch share service | To make a share link | Only when you make a share |
+| A backup file of your library | Your own Google Drive | To back up and restore your library | Only when you connect Google and run a backup |
+| Titles, links, folder names, tags and a short excerpt | Your own Notion workspace | To make a readable list of your library in Notion | Only when you connect Notion and run an export |
+| A request for your starred repositories | GitHub, with your token | To import your GitHub stars | Only when you import stars |
 
-Notes:
+Cloud sync goes one way. The extension sends its changes to your account. Changes you make on
+the web or on your phone never overwrite the library in the extension.
 
-- **OCR runs on your device in Chrome/Brave.** Text is extracted from images locally; the extracted
-  text is not sent as a separate OCR request. It becomes part of the item and is included in cloud
-  sync, sharing, or backup when those features are used. The Firefox package currently omits OCR
-  because Gecko MV3 does not support the sandboxed extension page required by the bundled model.
-- **Offline previews are inert after upload.** The API strips scripts, forms, frames, event
-  handlers, and unresolved network resources before storing the snapshot. The browser still
-  sends the rendered page HTML to the API, which can include content visible in a signed-in page.
-- **Sharing is opt-in and revocable.** A shared link is a "capability URL": anyone with the link
-  (and PIN, if you set one) can view the shared snapshot until you revoke it. Don't share links
-  publicly if the content is sensitive. The share service stores the snapshot you shared and
-  basic view counts for that link.
-- **Google backups go to your own Drive.** Vibesearch requests only the `drive.file` scope, so it
-  can see and manage only files it created or that you explicitly opened with it. It does not
-  request Google Sheets access. Disconnecting clears the cached sign-in on your device.
-- **Notion exports go directly to Notion.** The Vibesearch API brokers OAuth code exchange and
-  refresh because Notion requires a server-side client secret; it does not receive the library
-  export. The extension then creates a private workspace-level page through `api.notion.com` in
-  bounded batches. Disconnecting removes local tokens and requests revocation.
+### Social imports
 
-## What Vibesearch does NOT do
+You can import your X bookmarks, your Reddit saved posts and your Instagram saved posts. You
+start each import yourself, for an account you choose.
+
+- The extension uses the session you already have in this browser for that site. It reads the
+  site's sign-in cookies only to make those requests for you, and never sends the cookies to
+  Vibesearch.
+- The imported posts go into your library like any other save. The extension marks each post
+  with the account it came from.
+- When you disconnect an account, the extension stops importing from it. In the Vibesearch web
+  app you can also delete every post that the account imported. Saves you added yourself stay.
+
+### AI processing in the cloud
+
+With cloud sync on, Vibesearch can read your synced saves with AI so search understands them.
+It summarizes posts, adds tags, reads images and transcribes video. This uses AI credits.
+
+- You can turn this off in Settings. Your saves then stay plain and use no credits.
+- For each social account you choose who processes its posts: Vibesearch AI, or your own AI
+  agent (for example Claude Code, Codex or OpenCode) through the Vibesearch MCP server. You can
+  change the choice at any time.
+- To do this work, Vibesearch sends the content of the save to its AI providers: OpenAI,
+  Anthropic, Fireworks, Google and Cloudflare Workers AI.
+
+> Owner note: if you want to say that these providers do not train on user content, check each
+> provider's API terms first. This policy does not make that claim.
+
+### Your Vibesearch account and payments
+
+You need an account only for cloud sync, AI processing and paid plans. You sign in with Google
+on `app.vibesearch.app`. Vibesearch then stores your email address and your account ID.
+
+Dodo Payments processes all payments as the merchant of record. Dodo Payments receives your
+card details. Vibesearch receives only your plan, your payment status and your credit balance.
+
+## What Vibesearch does not do
 
 - No ads.
-- No third-party advertising or analytics SDKs, and no behavioral tracking.
-- No selling or renting of personal data.
-- No account, email, or sign-up required to use the core app.
+- No third-party analytics or advertising code, and no tracking of the pages you visit.
+- No sale or rental of your data.
+- No use of your data for any purpose other than the features in this policy.
 
-## Permissions, in plain language
+## Permissions
 
-- **storage** — save your settings locally.
-- **tabs / activeTab** — read the current tab's URL and title when you save or screenshot it.
-- **scripting** — draw the region-selection overlay for screenshots and start a user-triggered,
-  bounded snapshot of the rendered page for its offline preview.
-- **bookmarks** — read your bookmarks for an import you explicitly start; after that first import,
-  read the tree again when your browser bookmarks change so the imported collection stays current.
-- **tabs / tabGroups** — open a folder's links together as a browser tab group.
-- **contextMenus** — add the right-click "Save to Vibesearch" actions.
-- **alarms** — schedule background indexing and maintenance.
-- **offscreen (Chrome/Brave only)** — host the database and search pipelines outside the MV3
-  service worker. Firefox uses its DOM-backed MV3 background page instead and does not request
-  this Chrome-only permission.
-- **identity** — run Google and Notion sign-in only when you connect those optional features.
-- **site access (`http://*/*`, `https://*/*`)** — run the lightweight save-target content script
-  on web pages so right-click/hover save works. Full DOM snapshotting starts only after a save
-  action. The archive path adds no new broad host permission or `pageCapture`, and has no
-  privileged background resource proxy.
-- **host permissions** — limited to Vibesearch services, Google APIs (for backup), Notion's API
-  (for export), and GitHub's API (for stars import).
+- **storage, unlimitedStorage**: keep your library, the search index and the AI models on your
+  device. A large library can need more space than the default limit.
+- **tabs, activeTab**: read the URL and title of a tab when you save it or take a screenshot.
+- **tabGroups**: open the links in a folder together as a named tab group.
+- **bookmarks**: import your bookmarks when you ask. After that first import, keep the imported
+  bookmarks up to date when you change them in the browser.
+- **scripting**: draw the selection box for a region screenshot, and copy the rendered page when
+  you save a full page.
+- **contextMenus**: add the right-click "Save to Vibesearch" actions.
+- **alarms**: schedule indexing, sync and maintenance in the background.
+- **offscreen** (Chrome and Brave): run the database, search and AI models in a background page.
+- **cookies**: read your own sign-in cookies for X and Instagram during an import you started.
+- **identity**: run the sign-in for Google Drive and Notion when you connect them.
+- **nativeMessaging** (optional, asked for only when you turn it on): talk to the Vibesearch
+  desktop app in local-only mode.
+- **Access to all sites**: a small script on each page lets you save a link, image or video with
+  a right-click or hover. It reads a page only after you save something from that page.
+- **Other sites**: Vibesearch services, Google APIs (backup), Notion (export), GitHub (stars),
+  and X, Reddit and Instagram (social imports).
 
-## Your choices & data deletion
+## How to delete your data
 
-- **Delete individual items** — they go to a recycle bin and are permanently removed after 30
-  days (or immediately if you empty the bin).
-- **Delete everything** — Settings → Data → delete all data wipes your local library.
-- **Clear search history** — Settings → Search history.
-- **Revoke a share** — Settings → Shared tabs.
-- **Disconnect Google or Notion / remove your GitHub token** — Settings → Connectors.
-- Uninstalling the extension removes its local data from your browser, but does not itself send a
-  cloud-deletion request. Use Vibesearch deletion controls before uninstalling, or contact us to
-  request deletion of synced items, page snapshots, uploaded media, and shares.
+- Deleted saves go to the Bin. The Bin deletes them for good after 30 days. You can also empty
+  the Bin, or delete selected saves for good.
+- Settings, then Data, then "Delete all data" removes your whole library from this browser.
+- You can clear your search history, revoke a share link, disconnect Google, Notion or a social
+  account, and remove your GitHub token in Settings.
+- When you uninstall the extension, the browser removes its local data. Uninstalling does not
+  delete your cloud account. To delete synced data, media and shares, email us.
 
 ## Children
 
-Vibesearch is a general-purpose productivity tool and is not directed to children under 13.
+Vibesearch is a general productivity tool. It is not for children under 13.
 
 ## Changes
 
-We may update this policy as the extension evolves. Material changes will be reflected by the
-"Last updated" date above.
+When this policy changes, the date at the top changes too.
 
 ## Contact
 
-Questions or data requests: open an issue at
-<https://github.com/0xHecker/vibesearch-extension/issues> _(replace with a contact email before
-publishing — the Chrome Web Store requires a working contact method)._
+Email hello@vibesearch.app for questions or to ask us to delete your data.

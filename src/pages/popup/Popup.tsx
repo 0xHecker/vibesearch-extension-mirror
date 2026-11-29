@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@src/components/ui/select";
+import { DestinationCombobox } from "@src/pages/popup/DestinationCombobox";
 import type { ItemDocType } from "@src/schemas/item_schema";
 import { inferSource } from "@src/utils/infer-source";
 import type { FolderDocType } from "@src/schemas/folder_schema";
@@ -233,11 +234,9 @@ const resolveDraftPreviewImages = (draft: ImportDraft | null): string[] => {
 
 const mapChecked = (value: boolean | "indeterminate"): boolean => value === true;
 
+/** Only web pages: new tabs, about:blank and browser or extension pages are neither saved nor closed. */
 const isSaveableBrowserTab = (tab: chrome.tabs.Tab): tab is chrome.tabs.Tab & { url: string } =>
-  typeof tab.url === "string" &&
-  tab.url.length > 0 &&
-  !tab.url.startsWith("chrome://") &&
-  !tab.url.startsWith("chrome-extension://");
+  typeof tab.url === "string" && /^https?:\/\//i.test(tab.url);
 
 const closeSavedBrowserTabs = async (tabs: chrome.tabs.Tab[]): Promise<number> => {
   const tabIds = tabs
@@ -652,52 +651,20 @@ const ImportEditor = ({ requestedDraftId }: { requestedDraftId: string | null })
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="text-xs text-foreground-secondary">Space</label>
-                  <Select
-                    value={spaceId}
-                    onValueChange={(value) => {
-                      setSpaceId(value);
-                      setFolderId("__new__");
-                      setParentId("");
-                    }}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select space" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {targets.map((space) => (
-                        <SelectItem key={space.id} value={space.id} disabled={!space.isUnlocked}>
-                          {space.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs text-foreground-secondary">Folder</label>
-                  <Select
-                    value={folderId}
-                    onValueChange={(value) => {
-                      setFolderId(value);
-                      setParentId("");
-                    }}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select folder" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__new__">Create new folder</SelectItem>
-                      {(selectedSpace?.folders || []).map((folder) => (
-                        <SelectItem key={folder.id} value={folder.id}>
-                          {folder.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+              <div className="space-y-1">
+                <label className="text-xs text-foreground-secondary">Save to</label>
+                <DestinationCombobox
+                  spaces={targets}
+                  spaceId={spaceId}
+                  folderId={folderId}
+                  newFolderName={createFolderName}
+                  onChange={(next) => {
+                    setSpaceId(next.spaceId);
+                    setFolderId(next.folderId);
+                    if (next.newFolderName !== undefined) setCreateFolderName(next.newFolderName);
+                    setParentId("");
+                  }}
+                />
               </div>
 
               {folderId === "__new__" && (
@@ -879,8 +846,12 @@ const SaveTabsPopup = () => {
     setIsSaving(true);
     setStatus(null);
     try {
-      const tabs = await pickTabsByScope();
-      const name = folderName.trim() || `${tabs.length} tabs`;
+      const tabs = (await pickTabsByScope()).filter(isSaveableBrowserTab);
+      if (tabs.length === 0) {
+        setStatus("No web pages to save in these tabs.");
+        return;
+      }
+      const name = folderName.trim() || (tabs.length === 1 ? "1 tab" : `${tabs.length} tabs`);
       const folder = await createFolder(name);
       const items = buildItemsFromTabs(tabs, folder.id, folder.spaceId);
       if (items.length === 0) {
@@ -902,8 +873,8 @@ const SaveTabsPopup = () => {
       const closedCount = importSettings.closeTabsAfterSave ? await closeSavedBrowserTabs(tabs) : 0;
       setStatus(
         importSettings.closeTabsAfterSave
-          ? `Saved ${items.length} tabs to "${folder.name}" and closed ${closedCount}.`
-          : `Saved ${items.length} tabs to "${folder.name}".`
+          ? `Saved ${items.length === 1 ? "1 tab" : `${items.length} tabs`} to "${folder.name}" and closed ${closedCount}.`
+          : `Saved ${items.length === 1 ? "1 tab" : `${items.length} tabs`} to "${folder.name}".`
       );
       setFolderName("");
     } catch (error) {

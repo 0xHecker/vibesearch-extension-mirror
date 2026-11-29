@@ -66,6 +66,19 @@ export interface ConnectorState {
   /** The switch: on = auto-sync + heartbeat; flipped off automatically on session loss. */
   connected: boolean;
   autoSync: boolean;
+  /**
+   * Who writes summaries and tags for this account's saves: VibeSearch's AI
+   * (the default) or the user's own agent through MCP. Changeable any time.
+   */
+  aiProcessing?: AiProcessing;
+  /** When `aiProcessing` was last chosen. */
+  aiProcessingSetAt?: number;
+  /** When the switch was last turned on for this account. */
+  connectedAt?: number;
+  /** A reconnect the cloud has not recorded yet. */
+  reconnectPending?: boolean;
+  /** An AI choice made here that the cloud has not recorded yet. */
+  aiChoicePending?: boolean;
   cloudUserId?: string;
   cloudCheckpoints?: Record<string, ConnectorCloudCheckpoint>;
   sinceId?: string;
@@ -82,6 +95,8 @@ export interface ConnectorState {
 export type ConnectorCloudCheckpoint = Pick<ConnectorState,
   "sinceId" | "continuationCursor" | "pendingNewestId" | "lastSyncAt" | "itemCount"
 >;
+
+export type AiProcessing = "vibesearch" | "agent";
 
 export const connectorKey = (platform: ConnectorPlatform, accountId: string): string =>
   `${platform}:${accountId}`;

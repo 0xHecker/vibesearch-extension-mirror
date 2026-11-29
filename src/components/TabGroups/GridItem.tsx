@@ -1,3 +1,4 @@
+import { itemOpenUrl } from "../../utils/item-open-url";
 import { ItemDocType } from "@src/schemas/item_schema";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, memo, type CSSProperties } from "react";
 import { ImportIcon } from "@icons/import";
@@ -171,7 +172,7 @@ export const GridItem = memo(({
         <DropdownMenuItem
           onSelect={() => {
             try {
-              chrome.tabs.create({ url: item.url, active: true });
+              chrome.tabs.create({ url: itemOpenUrl(item), active: true });
             } catch (error) {
               console.error("Failed to open tab", error);
             }
@@ -736,7 +737,7 @@ export const GridItem = memo(({
                         className="flex flex-row items-center justify-between gap-1 text-left cursor-pointer hover:text-foreground hover:underline-offset-2 leading-none"
                         onClick={() => {
                           try {
-                            chrome.tabs.create({ url: item.url, active: true });
+                            chrome.tabs.create({ url: itemOpenUrl(item), active: true });
                           } catch (error) {
                             console.error("Failed to open url", error);
                           }
@@ -835,7 +836,7 @@ export const GridItem = memo(({
         <ContextMenuItem
           onSelect={() => {
             try {
-              chrome.tabs.create({ url: item.url, active: true });
+              chrome.tabs.create({ url: itemOpenUrl(item), active: true });
             } catch (error) {
               console.error("Failed to open tab", error);
             }

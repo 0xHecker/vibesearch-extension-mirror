@@ -1,135 +1,154 @@
-# Chrome Web Store — Listing & Review Answers (draft)
+# Chrome Web Store listing, version 1.4.6
 
-Copy-paste source for the Web Store dashboard. Fill the `〈…〉` placeholders before submitting.
+Paste each block into the Developer Dashboard. The store takes the name and the summary from
+`manifest.base.json`, so those two blocks are already in the build.
 
----
+## Store listing tab
 
-## Store listing
+### Name (from the manifest, 75 characters at most)
 
-**Item name** (≤ 75 chars)
 ```
-Vibesearch — semantic search for your tabs, bookmarks & screenshots
-```
-
-**Summary** (≤ 132 chars — matches the manifest description)
-```
-Local-first semantic + keyword search for your tabs, bookmarks, and screenshots. On-device AI and OCR, private by design.
+Vibesearch
 ```
 
-**Category:** Productivity
-**Language:** English
+### Summary (from the manifest, 132 characters at most)
 
-**Detailed description**
 ```
-Vibesearch is your browser's memory, finally searchable — by meaning, not just exact words.
+Local-first search for tabs, bookmarks, screenshots, and saved pages, with on-device semantic AI and OCR.
+```
 
-Save tabs, links, images, quotes, and whole pages, then find them again the way you think.
-A hybrid engine blends on-device semantic (AI) search with keyword, fuzzy, and sounds-like
-matching, so the right result surfaces even when you don't remember the exact title. The text
-inside screenshots and images is read with on-device OCR, so it's searchable too.
+### Category and language
 
-It's local-first and private: the extension keeps a complete local library and runs search on
-device. No account is required for the core app; connecting cloud sync sends saved library data
-and offline previews to Vibesearch so they are available on your other devices.
+Category: Productivity. Language: English.
+
+### Description
+
+```
+Vibesearch saves what you find on the web and finds it again when you only remember the idea.
+
+Save the current tab with Ctrl+Shift+S. Right-click to save a link, an image, a video, a quote or the whole page. Take a screenshot of the page, or drag a box to capture one part of it. Vibesearch reads the text in your screenshots and images on your computer, so you can search that text too.
+
+Search the way you remember. Type "that blue chair from the Danish shop" and Vibesearch matches the meaning, not only the words. It also catches typos and words that sound alike, and puts every match in one ranked list. Filters narrow the list by space, site, source, tag, folder, author or date.
 
 WHAT YOU CAN DO
-• Save anything — quick-save a tab, or right-click a link, image, video, quote, or whole page.
-• Screenshots — capture the full page or a region; their text is OCR'd and searchable.
-• Hybrid search — semantic + keyword + fuzzy + phonetic, fused into one ranked list.
-• A powerful query language — filter by space, source, site, tag, folder, author, and date.
-• Organize — nestable spaces, folders, and tab groups, with tags, favorites, and a recycle bin.
-• Private spaces — password-protected, with recovery questions and auto-lock.
-• Import — your browser bookmarks and your GitHub stars, with previews fetched automatically.
-• Share — send a space, folder, or selection as a link (optional PIN, revocable).
-• Back up & restore — to a JSON file or your own Google Drive.
-• Export to Notion — create a private, readable catalog page in your workspace.
+• Save tabs, links, images, videos, quotes, pages and screenshots.
+• Save every tab in a window at once, and close them after if you want.
+• Keep an offline copy of a whole page.
+• Search by meaning, by keyword or by the text inside images.
+• Sort saves into spaces, folders and tab groups. Add tags and favorites.
+• Lock a space with a password. It locks again after 5 minutes by default.
+• Import your browser bookmarks and your GitHub stars. When you change a bookmark in the browser, Vibesearch updates it too.
+• Import your X bookmarks, Reddit saved posts and Instagram saved posts from the accounts you use in this browser.
+• Share a space, a folder or a few saves as a link. Add a PIN if you want, and revoke the link at any time.
+• Back up to a file or to your own Google Drive. Export a readable list to Notion.
+• Select many saves and delete them at once. Deleted saves wait in the Bin for 30 days.
 
-PRIVACY
-• Your search index and AI vectors stay on your device; synced library records and page previews
-  are sent only after cloud sync is connected.
-• Search runs locally — your queries are never transmitted.
-• No ads, no third-party tracking, no account needed.
-• When you save a link, its URL is sent to Vibesearch's metadata service to fetch a title and
-  preview image. Saved images are stored in Vibesearch media storage so they're durable and
-  shareable. Sharing, Google Drive backup, Notion export, and GitHub import are opt-in.
-See the full privacy policy: 〈hosted PRIVACY.md URL〉
+YOUR DATA
+You do not need an account. Your library, the search index and the AI model stay in your browser. Search runs on your computer, so Vibesearch never sees what you search for.
+
+Some features send data off your computer:
+• When you save a link, the Vibesearch preview service gets its URL to fetch the title and image.
+• Saved images and screenshots go to Vibesearch storage, so a cleared cache does not lose them.
+• If you sign in and turn on sync, your saves go to your Vibesearch account and appear in the web and mobile apps. Sync goes one way. Changes on the web or your phone never overwrite this library.
+• Sharing, Google Drive backup, Notion export and social imports run only when you start them.
+
+Vibesearch shows no ads, runs no third-party analytics and does not sell your data.
+
+PRICE
+The extension is free on your computer. Free sync backs up 100 saves, and Pro backs up your whole library. AI credits pay for cloud AI that reads posts, images and video. Saving and keyword search never use credits. You can also let your own AI agent process your imports through the Vibesearch MCP server.
+
+Privacy policy: https://vibesearch.app/privacy
+Help and feedback: hello@vibesearch.app
 ```
 
-**Privacy policy URL** (required): host `docs/PRIVACY.md` and paste the URL, e.g.
-`https://github.com/0xHecker/vibesearch-extension/blob/main/docs/PRIVACY.md` (a GitHub Pages or
-website URL is cleaner).
+### Links
 
----
+- Official URL: `https://vibesearch.app` (verify the domain in Google Search Console first).
+- Homepage URL: `https://vibesearch.app/extension`
+- Support URL: `mailto:hello@vibesearch.app` (or a support page, if you make one)
 
-## Single purpose (required)
+### Images
+
+| Asset | Size | Source |
+| --- | --- | --- |
+| Store icon | 128×128 PNG | `public/favicon_squared-128.png` (in the build) |
+| Screenshots, 1 to 5 | 1280×800 PNG or JPEG | `release/store-assets/` |
+| Small promo tile (optional) | 440×280 PNG or JPEG | not made yet |
+
+## Privacy practices tab
+
+### Single purpose
 
 ```
-Vibesearch's single purpose is to let users save items from the web (tabs, bookmarks, links,
-images, and screenshots) into a personal library and find them again using on-device semantic
-and keyword search.
+Vibesearch saves items from the web (tabs, links, images, pages and screenshots) into a personal library and helps the user find them again with search.
 ```
 
----
-
-## Permission justifications (required for review)
-
-Paste each next to its permission in the dashboard.
+### Permission justifications
 
 | Permission | Justification |
 | --- | --- |
-| `storage` | Persist the user's settings and lightweight app state locally. |
-| `activeTab` | Read the current tab's URL/title and capture it when the user invokes save or screenshot. |
-| `tabs` | Quick-save the current tab and open a folder's links together as a tab group. |
-| `tabGroups` | Group the tabs opened from a saved folder into a named browser tab group (`chrome.tabGroups.update`). |
-| `bookmarks` | User-initiated first import of bookmarks, followed by background reconciliation only for that imported collection when browser bookmarks change. |
-| `scripting` | Inject the drag-to-select overlay used for region screenshots on the active tab. |
-| `contextMenus` | Provide right-click "Save to Vibesearch" / "Extract text" / "Screenshot" actions. |
-| `alarms` | Schedule background indexing, embedding, and periodic vector maintenance. |
-| `offscreen` | Run the database, search index, and AI (embedding/OCR) pipelines in a persistent offscreen document; the service worker can't hold this state or file handles. |
-| `identity` | Run user-initiated Google Drive and Notion OAuth connection flows. |
-| **Host: Vibesearch services** (`metadata-worker.watermelons.workers.dev`, `share-worker.watermelons.workers.dev`, `share.vibesearch.app`, `bucket.vibesearch.app`, `preview-bucket.vibesearch.app`) | Fetch link previews, download the AI models, store saved media, and create/import shares. |
-| **Host: Google** (`accounts.google.com`, `www.googleapis.com`) | Optional backup/restore of one app-created JSON file in the user's own Google Drive. |
-| **Host: Notion** (`api.notion.com`) | Optional, user-initiated export of a readable private catalog page to the user's own Notion workspace. |
-| **Host: GitHub** (`api.github.com`) | Optional, user-initiated import of the user's GitHub stars. |
-| **Site access** (`http://*/*`, `https://*/*`) | The lightweight content script supports right-click/hover save. Full rendered DOM capture starts only after the user saves that page. The archive feature adds no new broad host permission or `pageCapture`. |
+| `storage` | Keeps the user's settings and app state in the browser. |
+| `unlimitedStorage` | Keeps the user's library, the search index and the on-device AI models in the browser. A large library is bigger than the default storage limit. |
+| `activeTab` | Reads the URL and title of the current tab when the user saves it or takes a screenshot. |
+| `tabs` | Saves the current tab or all tabs in a window when the user asks, and opens a saved folder's links as tabs. |
+| `tabGroups` | Puts the tabs that it opens from a saved folder into one named tab group. |
+| `bookmarks` | Imports the user's bookmarks when the user starts an import. After that import, it keeps the imported bookmarks up to date when the user changes them in the browser. |
+| `scripting` | Draws the selection box for a region screenshot on the active tab, and copies the rendered page when the user saves a full page. |
+| `offscreen` | Runs the database, the search index and the AI models (search and text reading) in an offscreen document. The service worker cannot hold this state. |
+| `alarms` | Schedules indexing, sync and maintenance in the background. |
+| `contextMenus` | Adds the right-click actions: save a link, image, video, quote or page, read the text in an image, and take a screenshot. |
+| `cookies` | Reads the user's own sign-in cookies for x.com and instagram.com, only during a social import that the user starts. The cookies authenticate requests to those sites and never go to Vibesearch. |
+| `identity` | Runs the Google Drive and Notion sign-in when the user connects those services. |
+| `nativeMessaging` (optional) | Asked for only when the user turns on local-only mode. It connects the extension to the Vibesearch desktop app on the same computer. |
+| Host: Vibesearch (`api.vibesearch.app`, `app.vibesearch.app`, `share.vibesearch.app`, `bucket.vibesearch.app`, `preview-bucket.vibesearch.app` and the `*.workers.dev` service hosts) | Fetches link previews, downloads the AI model files, stores saved images, makes share links and syncs the library when the user signs in. |
+| Host: Google (`accounts.google.com`, `www.googleapis.com`) | Optional backup and restore of one app-made file in the user's own Google Drive (`drive.file` scope only). |
+| Host: Notion (`api.notion.com`) | Optional export of a readable page to the user's own Notion workspace. |
+| Host: GitHub (`api.github.com`) | Optional import of the user's GitHub stars. |
+| Host: X, Reddit, Instagram (`x.com`, `twitter.com`, `api.x.com`, `*.reddit.com`, `www.instagram.com`) | Optional import of the user's own X bookmarks, Reddit saved posts and Instagram saved posts, with the session the user already has in the browser. |
+| Content script on all sites (`http://*/*`, `https://*/*`) | A small script finds the link, image or video under the pointer, so right-click and hover save work. It reads the page only after the user saves something from that page. |
 
-### Remote code (review will ask)
+### Remote code
+
+Answer: **No, I am not using remote code.**
 
 ```
-Vibesearch does NOT load or execute remote JavaScript. All code is bundled in the package.
-The extension downloads WebAssembly AI model assets (embedding + OCR) and model weights from
-Vibesearch's own host; these are data/WASM, executed under 'wasm-unsafe-eval' (and, for the
-OCR runtime, inside a sandboxed page). No remote JS is fetched or eval'd.
+All JavaScript is in the package. The extension downloads AI model weights (data files) from the Vibesearch model host. The bundled WebAssembly runtime runs them under 'wasm-unsafe-eval'. The text-reading model runs in a sandboxed extension page. The extension never fetches or evaluates remote JavaScript.
 ```
 
-> ⚠️ Before submitting, trim the **unused** legacy host entries (`huggingface.co`,
-> `cas-bridge.xethub.hf.co`, `cdn.jsdelivr.net`, `meta.vibesearch.app`) — see
-> [RELEASE.md](RELEASE.md). Reviewers reject permissions the extension doesn't use.
+### Data usage
 
----
+Tick these boxes:
 
-## Data usage disclosures (Privacy practices tab)
+| Data type | Tick | Why |
+| --- | --- | --- |
+| Personally identifiable information | Yes | The email address of a user who signs in to a Vibesearch account. |
+| Health information | No | |
+| Financial and payment information | No | Dodo Payments takes card details on its own checkout page. The extension never sees them. |
+| Authentication information | Yes | The Vibesearch session and the Google, Notion and GitHub tokens, stored on the device. |
+| Personal communications | No | |
+| Location | No | |
+| Web history | Yes | The URLs of pages the user saves go to the preview service. The extension does not collect pages the user does not save. |
+| User activity | No | |
+| Website content | Yes | Saved pages, images, text and imported posts, for sync, previews, sharing and backup. |
 
-Answer the certification form as follows (verify against your final build):
+Tick all three statements:
 
-- **Personally identifiable information:** No (no name/email/account collected).
-- **Authentication information:** Yes — a GitHub token plus Google and Notion sign-in tokens,
-  **stored locally on the device**, used only to talk to those services on the user's behalf.
-- **Web history:** Collected in the sense that **saved** URLs are sent to metadata and sync
-  services. Browsing history at large is not collected.
-- **User-generated content:** Yes — synced saved items, rendered offline page snapshots, and
-  uploaded images (to provide cross-device sync, storage, sharing, and backup).
-- **Location / health / financial / personal communications:** No.
+- I do not sell or transfer user data to third parties, outside of the approved use cases.
+- I do not use or transfer user data for purposes that are unrelated to my item's single purpose.
+- I do not use or transfer user data to determine creditworthiness or for lending purposes.
 
-Required certifications (all true for Vibesearch):
-- ☑ I do **not** sell or transfer user data to third parties (outside approved use cases).
-- ☑ I do **not** use or transfer data for purposes unrelated to the item's single purpose.
-- ☑ I do **not** use or transfer data to determine creditworthiness or for lending.
+Privacy policy URL: `https://vibesearch.app/privacy`
 
----
+## Distribution tab
 
-## Assets to upload (see [RELEASE.md](RELEASE.md) for specs)
+- Visibility: Public.
+- Regions: all regions.
+- Price: free (paid plans are sold outside the store).
 
-- Store icon 128×128 (have: `favicon_squared-128.png`).
-- 1–5 screenshots, 1280×800 (or 640×400).
-- Optional: small promo tile 440×280.
+## Notes for the reviewer (Test instructions tab)
+
+```
+No account is needed to test. Install, press Ctrl+Shift+S on any page to save it, then click the toolbar icon and open Vibesearch to search. The first semantic search downloads the AI model, so it can take a minute.
+
+Social imports (Settings, then Connectors) use the reviewer's own X, Reddit or Instagram session, so they need a signed-in account on that site. Sync and paid plans need a Google sign-in on app.vibesearch.app.
+```

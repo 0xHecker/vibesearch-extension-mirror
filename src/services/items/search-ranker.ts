@@ -260,7 +260,7 @@ export class ItemSearchRanker {
     const documents = await db.items.findByIds(itemIds).exec();
     return itemIds.flatMap((itemId) => {
       const document = documents.get(itemId);
-      return document ? [document.toMutableJSON()] : [];
+      return document && (document.get("deletedAt") || 0) === 0 ? [document.toMutableJSON()] : [];
     });
   }
 

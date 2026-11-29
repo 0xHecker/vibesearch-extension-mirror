@@ -1,4 +1,7 @@
 import { extractContent } from "./platform-adapters";
+import { capturePost, completeCapture } from "./post-capture";
+import type { PageCapture } from "@src/common/page-capture";
+import { PAGE_POST_CAPTURE_MESSAGE } from "@src/common/page-capture-message";
 import {
   PAGE_ARCHIVE_CAPTURE_MESSAGE,
   type ArchiveProtocolResponse,
@@ -8,6 +11,7 @@ import {
 type HoverSaveTarget = {
   url: string;
   title?: string;
+  capture?: PageCapture;
 };
 
 const normalizeHttpUrl = (value: string | null | undefined): string | null => {
@@ -42,11 +46,13 @@ const resolveHoverSaveTarget = (target: HTMLElement): HoverSaveTarget | null => 
   const extractedUrl = normalizeHttpUrl(extracted?.canonicalUrl);
   const pageUrl = normalizeHttpUrl(window.location.href);
   const url = extractedUrl && extractedUrl !== pageUrl ? extractedUrl : linkedUrl || extractedUrl;
-  if (!url) return null;
+  const capture = capturePost(target, linkedUrl || undefined);
+  if (!url && !capture) return null;
 
   return {
-    url,
+    url: url || capture!.url,
     title: (extracted?.title || anchor?.textContent || "").trim().slice(0, 160) || undefined,
+    ...(capture ? { capture } : {}),
   };
 };
 
@@ -68,6 +74,22 @@ document.addEventListener(
 );
 
 let archiveCaptureModule: Promise<typeof import("./page-archive-capture")> | null = null;
+
+// "Save page" and the popup: the post this page is about, read as it shows.
+chrome.runtime.onMessage.addListener((message: { type?: string; capture?: PageCapture }, _sender, sendResponse) => {
+  if (message?.type !== PAGE_POST_CAPTURE_MESSAGE) return;
+  // The right-clicked post if the save has one, else the post this page is about.
+  const capture = message.capture ?? capturePost(null);
+  if (!capture) {
+    sendResponse({ capture: null });
+    return;
+  }
+  void completeCapture(capture).then(
+    (complete) => sendResponse({ capture: complete }),
+    () => sendResponse({ capture }),
+  );
+  return true;
+});
 
 chrome.runtime.onMessage.addListener(
   (message: PageArchiveCaptureRequest, _sender, sendResponse) => {

@@ -91,7 +91,19 @@ test("a connector saves to the local library without a Vibesearch account", asyn
     expect(await syncConnector("x", "social-account")).toMatchObject({ fetched: 1, pushed: 1, failed: 0 });
     expect(await syncConnector("x", "social-account")).toMatchObject({ fetched: 0 });
     expect(since).toEqual([undefined, "1"]);
-    expect(browser.imports).toEqual([{ platform: "x", items: [post] }]);
+    expect(browser.imports).toEqual([{
+      platform: "x",
+      account: { accountId: "social-account", handle: "synthetic" },
+      items: [{
+        ...post,
+        fields: {
+          ...post.fields,
+          aiProcessing: "vibesearch",
+          importAccount: "x:social-account",
+          importAccountHandle: "synthetic",
+        },
+      }],
+    }]);
     expect(requests).toBe(0);
     expect(browser.values.get("vibesearch:connectors")).toMatchObject({
       "x:social-account": { itemCount: 1, sinceId: "1" },

@@ -1,3 +1,4 @@
+import { itemOpenUrl } from "../../utils/item-open-url";
 import { useState, useEffect, memo, type CSSProperties } from "react";
 import { formatTabsForClipboard, getClipboardFormat } from "@src/pages/search/components/settings/clipboard-format";
 import { CopyIcon } from "@icons/copy";
@@ -185,7 +186,7 @@ export const FlatItem = memo(({
 
   const handleOpen = () => {
     try {
-      chrome.tabs.create({ url: item.url, active: true });
+      chrome.tabs.create({ url: itemOpenUrl(item), active: true });
     } catch (error) {
       console.error("Failed to open tab", error);
     }

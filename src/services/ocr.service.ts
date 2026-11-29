@@ -449,19 +449,33 @@ export class OcrService {
       return cached;
     }
 
-    const response = await this.fetchModelWithFallback(request, modelRole);
-    if (response.ok) {
-      return this.storeModelResponse(cache, cacheKey, response, modelRole);
+    // Concurrent loads share one download: two puts of the same key race, and
+    // the loser fails with "Entry already exists".
+    let download = this.modelDownloads.get(cacheKey);
+    if (!download) {
+      download = (async () => {
+        const response = await this.fetchModelWithFallback(request, modelRole);
+        if (!response.ok) return { response, buffer: null };
+        return { response, buffer: await this.storeModelResponse(cache, cacheKey, response, modelRole) };
+      })().finally(() => this.modelDownloads.delete(cacheKey));
+      this.modelDownloads.set(cacheKey, download);
     }
-    return response;
+    const { response, buffer } = await download;
+    if (!buffer) return response.clone();
+    return new Response(buffer.body.slice(0), buffer.init);
   }
+
+  private readonly modelDownloads = new Map<
+    string,
+    Promise<{ response: Response; buffer: { body: ArrayBuffer; init: ResponseInit } | null }>
+  >();
 
   private async storeModelResponse(
     cache: Cache,
     cacheKey: string,
     response: Response,
     modelRole: "det" | "rec"
-  ): Promise<Response> {
+  ): Promise<{ body: ArrayBuffer; init: ResponseInit }> {
     const buffer = await response.arrayBuffer();
     const headers = new Headers(response.headers);
     if (!headers.has("content-type")) {
@@ -476,14 +490,15 @@ export class OcrService {
     try {
       await cache.put(cacheKey, new Response(buffer.slice(0), init));
     } catch (error) {
-      throw new Error(
+      // The model is in memory, so OCR still runs; it is only downloaded again next time.
+      console.warn(
         `OCR ${modelRole} model downloaded but could not be saved to Cache Storage: ${
           error instanceof Error ? error.message : String(error)
         }`
       );
     }
 
-    return new Response(buffer, init);
+    return { body: buffer, init };
   }
 
   private async fetchModelWithFallback(request: Request, modelRole: "det" | "rec"): Promise<Response> {
